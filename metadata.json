@@ -1,0 +1,6 @@
+{
+  "name": "Floppy Bird",
+  "description": "Mobile-first Floppy Bird arcade game powered by the Matter.js physics engine with React Native source export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

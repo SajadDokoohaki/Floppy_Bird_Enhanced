@@ -1,11 +1,20 @@
-<div align="center">
+# Floppy Bird
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+**[Play Live on GitHub Pages](https://sajaddokoohaki.github.io/Floppy-Bird/)**
 
-  <h1>Built with AI Studio</h2>
+A mobile-first Floppy Bird arcade game powered by the **Matter.js** rigid-body physics engine, with live physics tuning and exportable **React Native** (`react-native-game-engine` + `matter-js`) mobile source code.
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+## GitHub Pages Deployment
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+This repository includes an automated GitHub Actions deployment workflow (`.github/workflows/deploy.yml`) and relative asset configuration (`base: './'` in `vite.config.ts`).
 
-</div>
+1. Open your repository on GitHub and go to **Settings → Pages**.
+2. Under **Build and deployment → Source**, select **GitHub Actions**.
+3. Push changes to `main` to build and deploy automatically to `https://sajaddokoohaki.github.io/Floppy-Bird/`.
+
+## Local Development
+
+```bash
+npm install
+npm run dev
+```
