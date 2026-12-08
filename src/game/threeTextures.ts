@@ -24,6 +24,9 @@ export interface HorrorMaterialLibrary {
   wraithShroud: THREE.MeshStandardMaterial;
   batWing: THREE.MeshStandardMaterial;
   silhouetteProp: THREE.MeshStandardMaterial;
+  pumpkinOrange: THREE.MeshStandardMaterial;
+  lanternFlame: THREE.MeshStandardMaterial;
+  ghostSheet: THREE.MeshStandardMaterial;
   mistTexture: THREE.CanvasTexture;
   contactShadowTexture: THREE.CanvasTexture;
   groundMap: THREE.CanvasTexture;
@@ -397,6 +400,32 @@ export function createHorrorMaterialLibrary(
     metalness: 0.06,
   });
 
+  const pumpkinOrange = new THREE.MeshStandardMaterial({
+    color: 0xea580c,
+    emissive: 0x7c2d12,
+    emissiveIntensity: 0.35,
+    roughness: 0.65,
+    metalness: 0.05,
+  });
+
+  const lanternFlame = new THREE.MeshStandardMaterial({
+    color: 0xfde047,
+    emissive: 0xf59e0b,
+    emissiveIntensity: 2.8,
+    roughness: 0.2,
+    metalness: 0.0,
+  });
+
+  const ghostSheet = new THREE.MeshStandardMaterial({
+    color: 0xe2e8f0,
+    emissive: 0x64748b,
+    emissiveIntensity: 0.45,
+    roughness: 0.78,
+    metalness: 0.0,
+    transparent: true,
+    opacity: 0.84,
+  });
+
   const allMaterials = [
     ironDark,
     ironTrim,
@@ -421,6 +450,9 @@ export function createHorrorMaterialLibrary(
     wraithShroud,
     batWing,
     silhouetteProp,
+    pumpkinOrange,
+    lanternFlame,
+    ghostSheet,
   ];
 
   const allTextures = [
@@ -457,6 +489,9 @@ export function createHorrorMaterialLibrary(
     wraithShroud,
     batWing,
     silhouetteProp,
+    pumpkinOrange,
+    lanternFlame,
+    ghostSheet,
     mistTexture,
     contactShadowTexture,
     groundMap,

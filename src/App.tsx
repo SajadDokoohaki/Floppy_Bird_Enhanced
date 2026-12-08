@@ -197,7 +197,7 @@ export default function App() {
     const next = scoreRef.current + 1;
     scoreRef.current = next;
     setScore(next);
-    arcadeAudio.playScore();
+    arcadeAudio.playScore(godModeRef.current);
 
     if (next > bestScoreRef.current) {
       bestScoreRef.current = next;
@@ -225,6 +225,7 @@ export default function App() {
       if (world) {
         if (hitGround) {
           groundSplatTimestampRef.current = now;
+          arcadeAudio.playSplat();
           spawnGroundSplash(world.bird.position.x, world.bird.position.y);
         } else {
           groundSplatTimestampRef.current = 0;
@@ -238,11 +239,21 @@ export default function App() {
   const handleGroundSplat = useCallback(() => {
     groundSplatTimestampRef.current = performance.now();
     shakeTimerRef.current = Math.max(shakeTimerRef.current, 12);
+    arcadeAudio.playSplat();
     const world = worldRef.current;
     if (world) {
       spawnGroundSplash(world.bird.position.x, world.bird.position.y);
     }
   }, [spawnGroundSplash]);
+
+  const handleGodGroundBounce = useCallback(() => {
+    arcadeAudio.playGodBounce();
+    shakeTimerRef.current = Math.max(shakeTimerRef.current, 5);
+    const world = worldRef.current;
+    if (world) {
+      spawnFeatherBurst(world.bird.position.x, world.bird.position.y + 12, 8, false);
+    }
+  }, [spawnFeatherBurst]);
 
   const handleObstacleShatter = useCallback((event: ObstacleShatterEvent) => {
     threeSceneRef.current?.spawnShatterBurst(
@@ -287,6 +298,7 @@ export default function App() {
       onScore: handleScoreIncrement,
       onCrash: handleCrash,
       onGroundSplat: handleGroundSplat,
+      onGodGroundBounce: handleGodGroundBounce,
       onObstacleShatter: handleObstacleShatter,
     });
     world.setGodMode(godModeRef.current);
@@ -505,7 +517,7 @@ export default function App() {
     world.flap();
     gameStateRef.current = 'PLAYING';
     setGameState('PLAYING');
-    arcadeAudio.playFlap();
+    arcadeAudio.playFlap(godModeRef.current);
     spawnFeatherBurst(world.bird.position.x - 8, world.bird.position.y + 4, 6, false);
   }, [spawnFeatherBurst]);
 
@@ -523,7 +535,7 @@ export default function App() {
       if (!world) return;
       flapIntensityRef.current = 1;
       world.flap();
-      arcadeAudio.playFlap();
+      arcadeAudio.playFlap(godModeRef.current);
       spawnFeatherBurst(world.bird.position.x - 8, world.bird.position.y + 4, 4, false);
       return;
     }

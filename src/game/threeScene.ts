@@ -153,6 +153,9 @@ export class FloppyThreeScene {
 
   private moonGroup: THREE.Group;
   private moonMesh: THREE.Mesh;
+  private moonFaceGroup: THREE.Group;
+  private moonEyes: THREE.Mesh[] = [];
+  private moonMouth: THREE.Mesh;
   private groundCobbleMesh: THREE.Mesh;
   private contactShadowMesh: THREE.Mesh;
 
@@ -160,10 +163,28 @@ export class FloppyThreeScene {
   private pillarRigs = new Map<number, PillarPairRig>();
   private hazardRigs = new Map<number, HazardRig>();
 
-  // Instanced cemetery props & volumetric-style fog banks
+  // Instanced cemetery props, funny horror flourishes & volumetric-style fog banks
   private tombstoneInstanced: THREE.InstancedMesh;
   private tombstoneRightInstanced: THREE.InstancedMesh;
   private treeInstanced: THREE.InstancedMesh;
+  private pumpkinInstanced: THREE.InstancedMesh;
+  private pumpkinRightInstanced: THREE.InstancedMesh;
+  private pumpkinStemInstanced: THREE.InstancedMesh;
+  private pumpkinStemRightInstanced: THREE.InstancedMesh;
+  private postInstanced: THREE.InstancedMesh;
+  private postRightInstanced: THREE.InstancedMesh;
+  private lanternGlowInstanced: THREE.InstancedMesh;
+  private lanternGlowRightInstanced: THREE.InstancedMesh;
+  private handArmInstanced: THREE.InstancedMesh;
+  private handPalmInstanced: THREE.InstancedMesh;
+  private ghostActors: Array<{
+    root: THREE.Group;
+    leftArm: THREE.Mesh;
+    rightArm: THREE.Mesh;
+    baseX: number;
+    baseZ: number;
+    phase: number;
+  }> = [];
   private mistMaterial: THREE.MeshBasicMaterial;
   private mistPlanes: THREE.Mesh[] = [];
   private mistSeeds: Array<{
@@ -319,13 +340,31 @@ export class FloppyThreeScene {
     this.groundCobbleMesh.receiveShadow = true;
     this.scene.add(this.groundCobbleMesh);
 
-    // Moon in sky
+    // Expressive Haunted Moon in sky (sly grin normally, startled wide-eyed face when God Mode activates)
     this.moonGroup = new THREE.Group();
     this.moonMesh = new THREE.Mesh(
       new THREE.SphereGeometry(2.6, 24, 20),
       new THREE.MeshBasicMaterial({ color: initTheme.moonHex, fog: false }),
     );
     this.moonGroup.add(this.moonMesh);
+
+    this.moonFaceGroup = new THREE.Group();
+    this.moonGroup.add(this.moonFaceGroup);
+    const moonFeatureMat = new THREE.MeshBasicMaterial({ color: 0x0f172a, fog: false });
+    const moonEyeGeo = new THREE.SphereGeometry(0.32, 10, 10);
+    for (const ex of [-0.72, 0.72]) {
+      const eye = new THREE.Mesh(moonEyeGeo, moonFeatureMat);
+      eye.position.set(ex, 0.42, 2.42);
+      eye.scale.set(1, 0.72, 0.45);
+      this.moonFaceGroup.add(eye);
+      this.moonEyes.push(eye);
+    }
+    const moonMouthGeo = new THREE.TorusGeometry(0.45, 0.11, 8, 16, Math.PI);
+    moonMouthGeo.rotateZ(Math.PI);
+    this.moonMouth = new THREE.Mesh(moonMouthGeo, moonFeatureMat);
+    this.moonMouth.position.set(0, -0.38, 2.45);
+    this.moonFaceGroup.add(this.moonMouth);
+
     this.moonGroup.position.set(14, 15, -34);
     this.scene.add(this.moonGroup);
 
@@ -377,6 +416,111 @@ export class FloppyThreeScene {
       });
     }
     this.scene.add(this.treeInstanced);
+
+    // Funny Horror Flourish 1: Bouncing Jack-o'-Lantern Pumpkins along the cemetery curb
+    const pumpkinGeo = new THREE.SphereGeometry(0.42, 12, 10);
+    pumpkinGeo.scale(1.15, 0.84, 1.15);
+    pumpkinGeo.translate(0, 0.35, 0);
+    this.pumpkinInstanced = new THREE.InstancedMesh(pumpkinGeo, this.mats.pumpkinOrange, 16);
+    this.pumpkinInstanced.frustumCulled = false;
+    this.pumpkinRightInstanced = new THREE.InstancedMesh(pumpkinGeo, this.mats.pumpkinOrange, 16);
+    this.pumpkinRightInstanced.frustumCulled = false;
+    this.pumpkinRightInstanced.visible = false;
+
+    const stemGeo = new THREE.CylinderGeometry(0.05, 0.08, 0.24, 5);
+    stemGeo.translate(0, 0.78, 0);
+    this.pumpkinStemInstanced = new THREE.InstancedMesh(stemGeo, this.mats.stoneTrim, 16);
+    this.pumpkinStemInstanced.frustumCulled = false;
+    this.pumpkinStemRightInstanced = new THREE.InstancedMesh(stemGeo, this.mats.stoneTrim, 16);
+    this.pumpkinStemRightInstanced.frustumCulled = false;
+    this.pumpkinStemRightInstanced.visible = false;
+    this.scene.add(
+      this.pumpkinInstanced,
+      this.pumpkinRightInstanced,
+      this.pumpkinStemInstanced,
+      this.pumpkinStemRightInstanced,
+    );
+
+    // Funny Horror Flourish 2: Flickering Roadside Iron Lantern Posts
+    const postGeo = new THREE.CylinderGeometry(0.06, 0.09, 2.3, 6);
+    postGeo.translate(0, 1.15, 0);
+    this.postInstanced = new THREE.InstancedMesh(postGeo, this.mats.ironDark, 14);
+    this.postInstanced.frustumCulled = false;
+    this.postRightInstanced = new THREE.InstancedMesh(postGeo, this.mats.ironDark, 14);
+    this.postRightInstanced.frustumCulled = false;
+    this.postRightInstanced.visible = false;
+
+    const glowGeo = new THREE.OctahedronGeometry(0.22, 0);
+    glowGeo.translate(0, 2.42, 0);
+    this.lanternGlowInstanced = new THREE.InstancedMesh(glowGeo, this.mats.lanternFlame, 14);
+    this.lanternGlowInstanced.frustumCulled = false;
+    this.lanternGlowRightInstanced = new THREE.InstancedMesh(glowGeo, this.mats.lanternFlame, 14);
+    this.lanternGlowRightInstanced.frustumCulled = false;
+    this.lanternGlowRightInstanced.visible = false;
+    this.scene.add(
+      this.postInstanced,
+      this.postRightInstanced,
+      this.lanternGlowInstanced,
+      this.lanternGlowRightInstanced,
+    );
+
+    // Funny Horror Flourish 3: Waving Skeletal Arms reaching out from graves
+    const armGeo = new THREE.CylinderGeometry(0.055, 0.075, 0.85, 6);
+    armGeo.translate(0, 0.42, 0);
+    this.handArmInstanced = new THREE.InstancedMesh(armGeo, this.mats.bone, 16);
+    this.handArmInstanced.frustumCulled = false;
+
+    const palmGeo = new THREE.BoxGeometry(0.24, 0.22, 0.08);
+    palmGeo.translate(0, 0.92, 0);
+    this.handPalmInstanced = new THREE.InstancedMesh(palmGeo, this.mats.bone, 16);
+    this.handPalmInstanced.frustumCulled = false;
+    this.scene.add(this.handArmInstanced, this.handPalmInstanced);
+
+    // Funny Horror Flourish 4: Bobbing Goofy-Eyed Cemetery Sheet Ghosts
+    const ghostBodyGeo = new THREE.ConeGeometry(0.44, 1.15, 10);
+    const ghostHeadGeo = new THREE.SphereGeometry(0.29, 10, 10);
+    const ghostArmGeo = new THREE.CapsuleGeometry(0.075, 0.26, 4, 6);
+    const ghostEyeGeo = new THREE.SphereGeometry(0.07, 8, 8);
+    for (let i = 0; i < 6; i++) {
+      const root = new THREE.Group();
+      const body = new THREE.Mesh(ghostBodyGeo, this.mats.ghostSheet);
+      body.position.y = 0.58;
+      root.add(body);
+
+      const head = new THREE.Mesh(ghostHeadGeo, this.mats.ghostSheet);
+      head.position.y = 1.18;
+      root.add(head);
+
+      const leftArm = new THREE.Mesh(ghostArmGeo, this.mats.ghostSheet);
+      leftArm.position.set(0, 0.86, -0.36);
+      leftArm.rotation.x = -0.5;
+      root.add(leftArm);
+
+      const rightArm = new THREE.Mesh(ghostArmGeo, this.mats.ghostSheet);
+      rightArm.position.set(0, 0.86, 0.36);
+      rightArm.rotation.x = 0.5;
+      root.add(rightArm);
+
+      for (const ez of [-0.11, 0.11]) {
+        const eye = new THREE.Mesh(ghostEyeGeo, this.mats.ravenEye);
+        eye.position.set(-0.22, 1.22, ez);
+        root.add(eye);
+        const frontEye = new THREE.Mesh(ghostEyeGeo, this.mats.ravenEye);
+        frontEye.position.set(ez, 1.22, 0.23);
+        root.add(frontEye);
+      }
+
+      const actor = {
+        root,
+        leftArm,
+        rightArm,
+        baseX: -28 + i * 11.5,
+        baseZ: -4.4 - (i % 3) * 2.2,
+        phase: i * 1.35,
+      };
+      this.scene.add(root);
+      this.ghostActors.push(actor);
+    }
 
     // Multi-layered Rolling 3D Environmental Fog Banks
     const mistGeo = new THREE.PlaneGeometry(11, 3.6);
@@ -612,7 +756,12 @@ export class FloppyThreeScene {
 
     // Hide raven body in 1P so beak/head never clips the near plane
     this.raven.root.visible = this.camBlend < 0.65;
-    this.tombstoneRightInstanced.visible = this.camBlend > 0.25;
+    const showRightCorridor = this.camBlend > 0.25;
+    this.tombstoneRightInstanced.visible = showRightCorridor;
+    this.pumpkinRightInstanced.visible = showRightCorridor;
+    this.pumpkinStemRightInstanced.visible = showRightCorridor;
+    this.postRightInstanced.visible = showRightCorridor;
+    this.lanternGlowRightInstanced.visible = showRightCorridor;
 
     // 1. Update Raven 3D Transform & Wing / Super-Bird / Crash Kinematics
     this.raven.root.position.set(birdWX, birdWY, 0);
@@ -685,7 +834,7 @@ export class FloppyThreeScene {
       _dummy.updateMatrix();
       this.tombstoneInstanced.setMatrixAt(i, _dummy.matrix);
 
-      if (this.tombstoneRightInstanced.visible) {
+      if (showRightCorridor) {
         _dummy.position.set(wrappedX + 1.2, 0, -s.z);
         _dummy.rotation.set(0, -s.rotY, i % 3 === 0 ? -0.07 : 0.04);
         _dummy.updateMatrix();
@@ -693,7 +842,7 @@ export class FloppyThreeScene {
       }
     }
     this.tombstoneInstanced.instanceMatrix.needsUpdate = true;
-    if (this.tombstoneRightInstanced.visible) {
+    if (showRightCorridor) {
       this.tombstoneRightInstanced.instanceMatrix.needsUpdate = true;
     }
 
@@ -708,6 +857,106 @@ export class FloppyThreeScene {
       this.treeInstanced.setMatrixAt(i, _dummy.matrix);
     }
     this.treeInstanced.instanceMatrix.needsUpdate = true;
+
+    // Bouncing roadside Jack-o'-Lantern pumpkins
+    const pumpkinWrap = 64;
+    for (let i = 0; i < 16; i++) {
+      const baseX = -32 + i * 4.1;
+      const wrappedX = ((((baseX - scrollWorld + 32) % pumpkinWrap) + pumpkinWrap) % pumpkinWrap) - 32;
+      const hop = Math.abs(Math.sin(elapsedSec * 3.4 + i * 0.85)) * 0.16;
+      const tilt = Math.sin(elapsedSec * 3.4 + i * 0.85) * 0.14;
+      const pScale = 0.85 + (i % 3) * 0.14;
+
+      _dummy.position.set(wrappedX, hop, -2.95);
+      _dummy.rotation.set(0, i * 0.6, tilt);
+      _dummy.scale.setScalar(pScale);
+      _dummy.updateMatrix();
+      this.pumpkinInstanced.setMatrixAt(i, _dummy.matrix);
+      this.pumpkinStemInstanced.setMatrixAt(i, _dummy.matrix);
+
+      if (showRightCorridor) {
+        _dummy.position.set(wrappedX + 1.8, hop, 2.95);
+        _dummy.rotation.set(0, -i * 0.6, -tilt);
+        _dummy.updateMatrix();
+        this.pumpkinRightInstanced.setMatrixAt(i, _dummy.matrix);
+        this.pumpkinStemRightInstanced.setMatrixAt(i, _dummy.matrix);
+      }
+    }
+    this.pumpkinInstanced.instanceMatrix.needsUpdate = true;
+    this.pumpkinStemInstanced.instanceMatrix.needsUpdate = true;
+    if (showRightCorridor) {
+      this.pumpkinRightInstanced.instanceMatrix.needsUpdate = true;
+      this.pumpkinStemRightInstanced.instanceMatrix.needsUpdate = true;
+    }
+
+    // Flickering roadside wrought-iron lantern posts
+    const postWrap = 70;
+    for (let i = 0; i < 14; i++) {
+      const baseX = -35 + i * 5.0;
+      const wrappedX = ((((baseX - scrollWorld + 35) % postWrap) + postWrap) % postWrap) - 35;
+      const flicker = 0.86 + Math.sin(elapsedSec * 11 + i * 1.9) * 0.18;
+
+      _dummy.position.set(wrappedX, 0, -2.65);
+      _dummy.rotation.set(0, 0, (i % 2 === 0 ? 1 : -1) * 0.03);
+      _dummy.scale.setScalar(1);
+      _dummy.updateMatrix();
+      this.postInstanced.setMatrixAt(i, _dummy.matrix);
+
+      _dummy.scale.setScalar(flicker);
+      _dummy.updateMatrix();
+      this.lanternGlowInstanced.setMatrixAt(i, _dummy.matrix);
+
+      if (showRightCorridor) {
+        _dummy.position.set(wrappedX + 2.5, 0, 2.65);
+        _dummy.scale.setScalar(1);
+        _dummy.updateMatrix();
+        this.postRightInstanced.setMatrixAt(i, _dummy.matrix);
+
+        _dummy.scale.setScalar(flicker);
+        _dummy.updateMatrix();
+        this.lanternGlowRightInstanced.setMatrixAt(i, _dummy.matrix);
+      }
+    }
+    this.postInstanced.instanceMatrix.needsUpdate = true;
+    this.lanternGlowInstanced.instanceMatrix.needsUpdate = true;
+    if (showRightCorridor) {
+      this.postRightInstanced.instanceMatrix.needsUpdate = true;
+      this.lanternGlowRightInstanced.instanceMatrix.needsUpdate = true;
+    }
+
+    // Waving skeletal arms popping out beside graves
+    const handWrap = 72;
+    for (let i = 0; i < 16; i++) {
+      const baseX = -34 + i * 4.5;
+      const wrappedX = ((((baseX - scrollWorld * 0.55 + 36) % handWrap) + handWrap) % handWrap) - 36;
+      const wave = Math.sin(elapsedSec * (state.godMode ? 8.5 : 4.2) + i * 1.2) * 0.36;
+      const zPos = -3.8 - (i % 4) * 1.9;
+
+      _dummy.position.set(wrappedX, 0, zPos);
+      _dummy.rotation.set(0, (i % 3) * 0.4, wave);
+      _dummy.scale.setScalar(0.95 + (i % 3) * 0.12);
+      _dummy.updateMatrix();
+      this.handArmInstanced.setMatrixAt(i, _dummy.matrix);
+      this.handPalmInstanced.setMatrixAt(i, _dummy.matrix);
+    }
+    this.handArmInstanced.instanceMatrix.needsUpdate = true;
+    this.handPalmInstanced.instanceMatrix.needsUpdate = true;
+
+    // Cute-creepy bobbing cemetery sheet ghosts
+    const ghostWrap = 69;
+    for (let i = 0; i < this.ghostActors.length; i++) {
+      const g = this.ghostActors[i];
+      const wrappedX =
+        ((((g.baseX - scrollWorld * 0.58 + 34.5) % ghostWrap) + ghostWrap) % ghostWrap) - 34.5;
+      const bobY = (state.godMode ? 0.35 : 0.85) + Math.sin(elapsedSec * 2.6 + g.phase) * 0.38;
+      const sideZ = showRightCorridor && i % 2 === 1 ? -g.baseZ : g.baseZ;
+      g.root.position.set(wrappedX, bobY, sideZ);
+      g.root.rotation.y = state.godMode
+        ? elapsedSec * 5.5 + g.phase
+        : Math.sin(elapsedSec * 1.2 + g.phase) * 0.35;
+      g.leftArm.rotation.z = Math.sin(elapsedSec * 7.2 + g.phase) * 0.55;
+      g.rightArm.rotation.z = -Math.sin(elapsedSec * 7.2 + g.phase) * 0.55;
+    }
 
     // Multi-layered rolling 3D fog banks (rotate slightly toward camera in 1P)
     const mistWrap = 76;
@@ -925,10 +1174,25 @@ export class FloppyThreeScene {
       this.fpRoll = 0;
     }
 
-    // Keep moon in clear view for both 3P (upper-right sky) and 1P (ahead down the corridor)
+    // Keep moon in clear view and rotate its expressive spooky face toward the active camera
     _moon3P.set(lookCenterX + 11, playableWorldH * 0.82, -36);
     _moon1P.set(birdWX + 46, playableWorldH * 0.72, -5.5);
     this.moonGroup.position.lerpVectors(_moon3P, _moon1P, this.camBlend);
+    this.moonFaceGroup.rotation.y = -this.camBlend * (Math.PI * 0.5);
+    const eyeScale = state.godMode ? 1.38 : 1.0;
+    const eyeSquint = state.godMode ? 1.38 : 0.72;
+    for (let i = 0; i < this.moonEyes.length; i++) {
+      this.moonEyes[i].scale.set(
+        THREE.MathUtils.damp(this.moonEyes[i].scale.x, eyeScale, 10, state.dtSec),
+        THREE.MathUtils.damp(this.moonEyes[i].scale.y, eyeSquint, 10, state.dtSec),
+        0.45,
+      );
+    }
+    this.moonMouth.scale.set(
+      THREE.MathUtils.damp(this.moonMouth.scale.x, state.godMode ? 0.75 : 1.15, 10, state.dtSec),
+      THREE.MathUtils.damp(this.moonMouth.scale.y, state.godMode ? 1.65 : 0.85, 10, state.dtSec),
+      1,
+    );
 
     this.keyLight.position.set(lookCenterX + 6, playableWorldH + 10, 14);
     this.keyLight.target.position.set(lookCenterX, playableWorldH * 0.4, 0);

@@ -55,6 +55,7 @@ export interface PhysicsWorldCallbacks {
   onScore: () => void;
   onCrash: (hitGround: boolean) => void;
   onGroundSplat?: () => void;
+  onGodGroundBounce?: () => void;
   onObstacleShatter?: (event: ObstacleShatterEvent) => void;
 }
 
@@ -159,6 +160,9 @@ export class FloppyPhysicsWorld {
 
         if (otherBody.label === 'ground') {
           if (this.godMode && !this.isCrashed) {
+            if (this.bird.velocity.y > 0.5) {
+              this.callbacks.onGodGroundBounce?.();
+            }
             Matter.Body.setVelocity(this.bird, {
               x: 0,
               y: -Math.max(4.8, this.config.flapImpulse * 0.72),
@@ -520,6 +524,7 @@ export class FloppyPhysicsWorld {
             x: 0,
             y: -Math.max(4.8, this.config.flapImpulse * 0.72),
           });
+          this.callbacks.onGodGroundBounce?.();
         }
       }
     }
