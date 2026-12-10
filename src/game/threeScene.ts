@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   BIRD_RADIUS,
   FloppyPhysicsWorld,
@@ -8,11 +9,16 @@ import {
   WRAITH_RADIUS,
 } from './physicsWorld';
 import {
+  createBubblingCauldronGroup,
+  createCryptMausoleumGroup,
+  createHauntedManorGroup,
   createHazardRig,
   createPillarPairRig,
   createRavenRig,
   disposeObject3D,
   type BirdCrashMode,
+  type CauldronRig,
+  type HauntedManorRig,
   type HazardRig,
   type PillarPairRig,
   type RavenRig,
@@ -21,6 +27,8 @@ import { createHorrorMaterialLibrary, type HorrorMaterialLibrary } from './three
 import type { CameraMode, ObstacleStyle, Particle, SkyTheme } from './types';
 
 const WORLD_SCALE = 0.03; // 100px = 3.0 Three.js units
+const ENV_SPAN = 140; // Seamless horizontal wrap span [-45 .. +95]
+const ENV_MIN_X = -45;
 
 interface ThemeVisuals {
   skyHex: number;
@@ -38,32 +46,32 @@ const THEME_VISUALS: Record<SkyTheme, ThemeVisuals> = {
   crypt: {
     skyHex: 0x090d16,
     fogHex: 0x0b101b,
-    fogDensity: 0.032,
+    fogDensity: 0.0155,
     mistHex: 0xcbd5e1,
     moonHex: 0xe2e8f0,
-    hemiSkyHex: 0x475569,
+    hemiSkyHex: 0x64748b,
     hemiGroundHex: 0x18181b,
-    keyHex: 0xcbd5e1,
+    keyHex: 0xdbeafe,
     rimHex: 0xdc2626,
   },
   bloodmoon: {
     skyHex: 0x1d060b,
     fogHex: 0x2a0810,
-    fogDensity: 0.034,
+    fogDensity: 0.0165,
     mistHex: 0xfca5a5,
     moonHex: 0xef4444,
-    hemiSkyHex: 0x991b1b,
+    hemiSkyHex: 0xb91c1c,
     hemiGroundHex: 0x140608,
-    keyHex: 0xfca5a5,
+    keyHex: 0xfecaca,
     rimHex: 0xef4444,
   },
   spectral: {
     skyHex: 0x061915,
     fogHex: 0x08231d,
-    fogDensity: 0.033,
+    fogDensity: 0.016,
     mistHex: 0x6ee7b7,
     moonHex: 0xa7f3d0,
-    hemiSkyHex: 0x065f46,
+    hemiSkyHex: 0x059669,
     hemiGroundHex: 0x0a1411,
     keyHex: 0xa7f3d0,
     rimHex: 0x10b981,
@@ -107,6 +115,10 @@ interface ShatterChunk {
   life: number;
   maxLife: number;
   colorHex: number;
+}
+
+function wrapWorldX(baseX: number, scrollDist: number, span = ENV_SPAN, minX = ENV_MIN_X): number {
+  return ((((baseX - scrollDist - minX) % span) + span) % span) + minX;
 }
 
 function detectSoftwareWebGL(): boolean {
@@ -163,20 +175,41 @@ export class FloppyThreeScene {
   private pillarRigs = new Map<number, PillarPairRig>();
   private hazardRigs = new Map<number, HazardRig>();
 
-  // Instanced cemetery props, funny horror flourishes & volumetric-style fog banks
+  // Built Gothic Structures (Mausoleums, Crooked Haunted Manors, Bubbling Cauldrons)
+  private mausoleums: Array<{ root: THREE.Group; baseX: number; baseZ: number; rightSide: boolean }> = [];
+  private manors: Array<{ rig: HauntedManorRig; baseX: number; baseZ: number; phase: number }> = [];
+  private cauldrons: Array<{ rig: CauldronRig; baseX: number; baseZ: number; phase: number }> = [];
+
+  // Instanced cemetery architecture, fences, funny horror flourishes & sky bats
   private tombstoneInstanced: THREE.InstancedMesh;
   private tombstoneRightInstanced: THREE.InstancedMesh;
+  private crossInstanced: THREE.InstancedMesh;
   private treeInstanced: THREE.InstancedMesh;
+  private ridgeInstanced: THREE.InstancedMesh;
+
+  private fencePostInstanced: THREE.InstancedMesh;
+  private fencePostRightInstanced: THREE.InstancedMesh;
+  private fenceRailInstanced: THREE.InstancedMesh;
+  private fenceRailRightInstanced: THREE.InstancedMesh;
+
   private pumpkinInstanced: THREE.InstancedMesh;
   private pumpkinRightInstanced: THREE.InstancedMesh;
   private pumpkinStemInstanced: THREE.InstancedMesh;
   private pumpkinStemRightInstanced: THREE.InstancedMesh;
+  private pumpkinFaceInstanced: THREE.InstancedMesh;
+  private pumpkinFaceRightInstanced: THREE.InstancedMesh;
+
   private postInstanced: THREE.InstancedMesh;
   private postRightInstanced: THREE.InstancedMesh;
+  private lampArmInstanced: THREE.InstancedMesh;
+  private lampArmRightInstanced: THREE.InstancedMesh;
   private lanternGlowInstanced: THREE.InstancedMesh;
   private lanternGlowRightInstanced: THREE.InstancedMesh;
+
   private handArmInstanced: THREE.InstancedMesh;
   private handPalmInstanced: THREE.InstancedMesh;
+  private skyBatInstanced: THREE.InstancedMesh;
+
   private ghostActors: Array<{
     root: THREE.Group;
     leftArm: THREE.Mesh;
@@ -185,6 +218,7 @@ export class FloppyThreeScene {
     baseZ: number;
     phase: number;
   }> = [];
+
   private mistMaterial: THREE.MeshBasicMaterial;
   private mistPlanes: THREE.Mesh[] = [];
   private mistSeeds: Array<{
@@ -196,6 +230,7 @@ export class FloppyThreeScene {
     scaleY: number;
     phase: number;
   }> = [];
+
   private particleInstanced: THREE.InstancedMesh;
   private debrisInstanced: THREE.InstancedMesh;
   private debrisPool: ShatterChunk[] = [];
@@ -222,13 +257,15 @@ export class FloppyThreeScene {
   private smoothCamPitch = 0;
   private smoothFpY = 8;
   private smoothFpPitch = 0;
-  private camBlend = 0; // 0 = third-person, 1 = first-person
+  private camBlend = 0; // 0 = third-person panoramic, 1 = first-person
   private fpRoll = 0;
   private activePipeIds = new Set<number>();
   private activeHazardIds = new Set<number>();
 
   private tombstoneSeeds: Array<{ x: number; z: number; scale: number; rotY: number }> = [];
+  private crossSeeds: Array<{ x: number; z: number; scale: number; rotY: number }> = [];
   private treeSeeds: Array<{ x: number; z: number; scale: number; rotY: number }> = [];
+  private ridgeSeeds: Array<{ x: number; z: number; sx: number; sy: number; sz: number; rotY: number }> = [];
 
   private contextLost = false;
   private onContextLostBound: (e: Event) => void;
@@ -244,7 +281,7 @@ export class FloppyThreeScene {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.15;
+    this.renderer.toneMappingExposure = 1.18;
     this.renderer.setPixelRatio(
       this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2),
     );
@@ -282,7 +319,7 @@ export class FloppyThreeScene {
     this.scene.environment = this.envRT.texture;
     pmrem.dispose();
 
-    this.camera = new THREE.PerspectiveCamera(44, w / h, 0.2, 160);
+    this.camera = new THREE.PerspectiveCamera(48, w / h, 0.2, 240);
 
     // Materials library
     this.mats = createHorrorMaterialLibrary(this.renderer);
@@ -291,59 +328,68 @@ export class FloppyThreeScene {
     this.hemiLight = new THREE.HemisphereLight(
       initTheme.hemiSkyHex,
       initTheme.hemiGroundHex,
-      0.95,
+      1.05,
     );
     this.scene.add(this.hemiLight);
 
-    this.keyLight = new THREE.DirectionalLight(initTheme.keyHex, 1.85);
-    this.keyLight.position.set(8, 22, 14);
+    this.keyLight = new THREE.DirectionalLight(initTheme.keyHex, 1.9);
+    this.keyLight.position.set(12, 24, 16);
     this.keyLight.castShadow = !this.isSoftwareGl;
     this.keyLight.shadow.mapSize.width = 1024;
     this.keyLight.shadow.mapSize.height = 1024;
     this.keyLight.shadow.camera.near = 2;
-    this.keyLight.shadow.camera.far = 55;
-    this.keyLight.shadow.camera.left = -18;
-    this.keyLight.shadow.camera.right = 18;
-    this.keyLight.shadow.camera.top = 18;
-    this.keyLight.shadow.camera.bottom = -18;
+    this.keyLight.shadow.camera.far = 75;
+    this.keyLight.shadow.camera.left = -22;
+    this.keyLight.shadow.camera.right = 34;
+    this.keyLight.shadow.camera.top = 20;
+    this.keyLight.shadow.camera.bottom = -20;
     this.keyLight.shadow.bias = -0.0005;
     this.keyLight.shadow.normalBias = 0.02;
     this.scene.add(this.keyLight);
     this.scene.add(this.keyLight.target);
 
     this.rimLight = new THREE.DirectionalLight(initTheme.rimHex, 1.35);
-    this.rimLight.position.set(-10, 8, -12);
+    this.rimLight.position.set(-12, 9, -14);
     this.scene.add(this.rimLight);
 
     this.lightningLight = new THREE.DirectionalLight(0xe2e8f0, 0);
-    this.lightningLight.position.set(2, 24, 6);
+    this.lightningLight.position.set(4, 26, 8);
     this.scene.add(this.lightningLight);
 
-    this.ravenAuraLight = new THREE.PointLight(0xef4444, 2.2, 7.5, 1.8);
+    this.ravenAuraLight = new THREE.PointLight(0xef4444, 2.2, 8.5, 1.8);
     this.scene.add(this.ravenAuraLight);
 
-    // Endless Ground Terrain & Cobblestone Track
+    // Endless Ground Terrain, Stone Curbs & Wide Cobblestone Avenue
     const earthPlane = new THREE.Mesh(
-      new THREE.PlaneGeometry(140, 110),
+      new THREE.PlaneGeometry(280, 190),
       this.mats.groundEarth,
     );
     earthPlane.rotation.x = -Math.PI / 2;
-    earthPlane.position.set(0, -0.04, -22);
+    earthPlane.position.set(35, -0.04, -22);
     earthPlane.receiveShadow = true;
     this.scene.add(earthPlane);
 
     this.groundCobbleMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(110, 1.6, 5.2),
+      new THREE.BoxGeometry(220, 1.6, 5.4),
       this.mats.groundCobble,
     );
-    this.groundCobbleMesh.position.set(0, -0.8, 0);
+    this.groundCobbleMesh.position.set(30, -0.8, 0);
     this.groundCobbleMesh.receiveShadow = true;
     this.scene.add(this.groundCobbleMesh);
+
+    // Raised Stone Road Curbs bordering the cobblestone lane
+    const curbGeo = new THREE.BoxGeometry(220, 0.24, 0.34);
+    for (const cz of [-2.82, 2.82]) {
+      const curb = new THREE.Mesh(curbGeo, this.mats.stoneTrim);
+      curb.position.set(30, 0.08, cz);
+      curb.receiveShadow = true;
+      this.scene.add(curb);
+    }
 
     // Expressive Haunted Moon in sky (sly grin normally, startled wide-eyed face when God Mode activates)
     this.moonGroup = new THREE.Group();
     this.moonMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(2.6, 24, 20),
+      new THREE.SphereGeometry(3.4, 26, 22),
       new THREE.MeshBasicMaterial({ color: initTheme.moonHex, fog: false }),
     );
     this.moonGroup.add(this.moonMesh);
@@ -351,21 +397,21 @@ export class FloppyThreeScene {
     this.moonFaceGroup = new THREE.Group();
     this.moonGroup.add(this.moonFaceGroup);
     const moonFeatureMat = new THREE.MeshBasicMaterial({ color: 0x0f172a, fog: false });
-    const moonEyeGeo = new THREE.SphereGeometry(0.32, 10, 10);
-    for (const ex of [-0.72, 0.72]) {
+    const moonEyeGeo = new THREE.SphereGeometry(0.42, 10, 10);
+    for (const ex of [-0.95, 0.95]) {
       const eye = new THREE.Mesh(moonEyeGeo, moonFeatureMat);
-      eye.position.set(ex, 0.42, 2.42);
+      eye.position.set(ex, 0.56, 3.16);
       eye.scale.set(1, 0.72, 0.45);
       this.moonFaceGroup.add(eye);
       this.moonEyes.push(eye);
     }
-    const moonMouthGeo = new THREE.TorusGeometry(0.45, 0.11, 8, 16, Math.PI);
+    const moonMouthGeo = new THREE.TorusGeometry(0.6, 0.14, 8, 16, Math.PI);
     moonMouthGeo.rotateZ(Math.PI);
     this.moonMouth = new THREE.Mesh(moonMouthGeo, moonFeatureMat);
-    this.moonMouth.position.set(0, -0.38, 2.45);
+    this.moonMouth.position.set(0, -0.5, 3.2);
     this.moonFaceGroup.add(this.moonMouth);
 
-    this.moonGroup.position.set(14, 15, -34);
+    this.moonGroup.position.set(30, 16, -48);
     this.scene.add(this.moonGroup);
 
     // Contact Shadow beneath Raven
@@ -382,84 +428,239 @@ export class FloppyThreeScene {
     this.contactShadowMesh.position.set(0, 0.03, 0);
     this.scene.add(this.contactShadowMesh);
 
-    // Instanced Tombstones & Crooked Dead Trees
-    const tombGeo = new THREE.BoxGeometry(0.95, 1.85, 0.38);
-    tombGeo.translate(0, 0.92, 0);
-    this.tombstoneInstanced = new THREE.InstancedMesh(tombGeo, this.mats.silhouetteProp, 34);
+    // Built Architecture 1: Gothic Crypt Mausoleums (multi-part 3D structures)
+    for (let i = 0; i < 6; i++) {
+      const root = createCryptMausoleumGroup(this.mats, i);
+      const baseX = -30 + i * 23;
+      const baseZ = -7.6 - (i % 2) * 2.4;
+      root.position.set(baseX, 0, baseZ);
+      this.scene.add(root);
+      this.mausoleums.push({ root, baseX, baseZ, rightSide: false });
+    }
+    // Mirror 4 mausoleums along +Z corridor for 1st-person street depth
+    for (let i = 0; i < 4; i++) {
+      const root = createCryptMausoleumGroup(this.mats, i + 1);
+      root.rotation.y = Math.PI;
+      const baseX = -18 + i * 34;
+      const baseZ = 8.4;
+      root.position.set(baseX, 0, baseZ);
+      root.visible = false;
+      this.scene.add(root);
+      this.mausoleums.push({ root, baseX, baseZ, rightSide: true });
+    }
+
+    // Built Architecture 2: Crooked Haunted Manors & Clocktowers along the skyline
+    for (let i = 0; i < 6; i++) {
+      const rig = createHauntedManorGroup(this.mats, i);
+      const baseX = -34 + i * 24;
+      const baseZ = -18.5 - (i % 3) * 3.8;
+      rig.root.position.set(baseX, 0, baseZ);
+      rig.root.rotation.y = ((i % 3) - 1) * 0.14;
+      this.scene.add(rig.root);
+      this.manors.push({ rig, baseX, baseZ, phase: i * 1.4 });
+    }
+
+    // Built Architecture 3: Bubbling Witch Cauldrons beside roadside crypts
+    for (let i = 0; i < 6; i++) {
+      const rig = createBubblingCauldronGroup(this.mats);
+      const baseX = -21 + i * 23;
+      const baseZ = -4.8;
+      rig.root.position.set(baseX, 0, baseZ);
+      this.scene.add(rig.root);
+      this.cauldrons.push({ rig, baseX, baseZ, phase: i * 1.1 });
+    }
+
+    // Distant Jagged Mountain / Cathedral Horizon Ridge (no empty void)
+    const ridgeGeo = new THREE.ConeGeometry(7.2, 16, 5);
+    ridgeGeo.translate(0, 8, 0);
+    this.ridgeInstanced = new THREE.InstancedMesh(ridgeGeo, this.mats.horizonRidge, 24);
+    this.ridgeInstanced.frustumCulled = false;
+    for (let i = 0; i < 24; i++) {
+      this.ridgeSeeds.push({
+        x: -42 + i * 6.0,
+        z: -42 - (i % 3) * 6,
+        sx: 0.9 + (i % 4) * 0.28,
+        sy: 0.75 + ((i * 7) % 5) * 0.25,
+        sz: 0.8 + (i % 3) * 0.2,
+        rotY: i * 0.55,
+      });
+    }
+    this.scene.add(this.ridgeInstanced);
+
+    // Continuous Wrought-Iron Cemetery Fence Posts & Rails
+    const fencePostGeo = new THREE.BoxGeometry(0.18, 1.45, 0.18);
+    fencePostGeo.translate(0, 0.72, 0);
+    this.fencePostInstanced = new THREE.InstancedMesh(fencePostGeo, this.mats.ironDark, 36);
+    this.fencePostInstanced.frustumCulled = false;
+    this.fencePostRightInstanced = new THREE.InstancedMesh(fencePostGeo, this.mats.ironDark, 36);
+    this.fencePostRightInstanced.frustumCulled = false;
+    this.fencePostRightInstanced.visible = false;
+
+    const fenceRailGeo = new THREE.BoxGeometry(3.95, 0.08, 0.08);
+    fenceRailGeo.translate(0, 1.05, 0);
+    this.fenceRailInstanced = new THREE.InstancedMesh(fenceRailGeo, this.mats.ironTrim, 36);
+    this.fenceRailInstanced.frustumCulled = false;
+    this.fenceRailRightInstanced = new THREE.InstancedMesh(fenceRailGeo, this.mats.ironTrim, 36);
+    this.fenceRailRightInstanced.frustumCulled = false;
+    this.fenceRailRightInstanced.visible = false;
+
+    this.scene.add(
+      this.fencePostInstanced,
+      this.fencePostRightInstanced,
+      this.fenceRailInstanced,
+      this.fenceRailRightInstanced,
+    );
+
+    // Instanced Arched Tombstones, Celtic Crosses & Gnarled Dead Trees (multi-part merged silhouettes)
+    const tombBase = new THREE.BoxGeometry(1.12, 0.24, 0.52);
+    tombBase.translate(0, 0.12, 0);
+    const tombSlab = new THREE.BoxGeometry(0.92, 1.45, 0.36);
+    tombSlab.translate(0, 0.96, 0);
+    const tombArch = new THREE.CylinderGeometry(0.46, 0.46, 0.36, 10);
+    tombArch.rotateX(Math.PI / 2);
+    tombArch.translate(0, 1.68, 0);
+    const tombGeo = mergeGeometries([tombBase, tombSlab, tombArch]) ?? tombSlab;
+    tombBase.dispose();
+    tombSlab.dispose();
+    tombArch.dispose();
+
+    this.tombstoneInstanced = new THREE.InstancedMesh(tombGeo, this.mats.silhouetteProp, 54);
     this.tombstoneInstanced.frustumCulled = false;
     this.tombstoneInstanced.receiveShadow = true;
 
-    this.tombstoneRightInstanced = new THREE.InstancedMesh(tombGeo, this.mats.silhouetteProp, 34);
+    this.tombstoneRightInstanced = new THREE.InstancedMesh(tombGeo, this.mats.silhouetteProp, 54);
     this.tombstoneRightInstanced.frustumCulled = false;
     this.tombstoneRightInstanced.visible = false;
 
-    for (let i = 0; i < 34; i++) {
+    for (let i = 0; i < 54; i++) {
       this.tombstoneSeeds.push({
-        x: -36 + i * 2.3 + (i % 3) * 0.4,
-        z: -4.2 - ((i * 7) % 14),
-        scale: 0.75 + ((i * 11) % 6) * 0.12,
+        x: -42 + i * 2.58 + (i % 3) * 0.35,
+        z: -4.4 - ((i * 7) % 13),
+        scale: 0.72 + ((i * 11) % 6) * 0.12,
         rotY: ((i % 5) - 2) * 0.18,
       });
     }
     this.scene.add(this.tombstoneInstanced, this.tombstoneRightInstanced);
 
-    const treeGeo = new THREE.ConeGeometry(1.1, 6.2, 6);
-    treeGeo.translate(0, 3.1, 0);
-    this.treeInstanced = new THREE.InstancedMesh(treeGeo, this.mats.silhouetteProp, 22);
+    const crossBase = new THREE.BoxGeometry(0.75, 0.26, 0.52);
+    crossBase.translate(0, 0.13, 0);
+    const crossPost = new THREE.BoxGeometry(0.26, 2.25, 0.24);
+    crossPost.translate(0, 1.38, 0);
+    const crossArm = new THREE.BoxGeometry(1.12, 0.24, 0.24);
+    crossArm.translate(0, 1.85, 0);
+    const crossHalo = new THREE.TorusGeometry(0.36, 0.06, 6, 12);
+    crossHalo.translate(0, 1.85, 0);
+    const crossGeo = mergeGeometries([crossBase, crossPost, crossArm, crossHalo]) ?? crossPost;
+    crossBase.dispose();
+    crossPost.dispose();
+    crossArm.dispose();
+    crossHalo.dispose();
+
+    this.crossInstanced = new THREE.InstancedMesh(crossGeo, this.mats.stoneTrim, 26);
+    this.crossInstanced.frustumCulled = false;
+    for (let i = 0; i < 26; i++) {
+      this.crossSeeds.push({
+        x: -40 + i * 5.3,
+        z: -5.2 - ((i * 5) % 11),
+        scale: 0.8 + (i % 4) * 0.15,
+        rotY: ((i % 4) - 1.5) * 0.16,
+      });
+    }
+    this.scene.add(this.crossInstanced);
+
+    const trunk = new THREE.CylinderGeometry(0.24, 0.42, 5.2, 7);
+    trunk.translate(0, 2.6, 0);
+    const branchL = new THREE.CylinderGeometry(0.08, 0.18, 2.6, 6);
+    branchL.rotateZ(0.68);
+    branchL.translate(-0.95, 4.1, 0.1);
+    const branchR = new THREE.CylinderGeometry(0.07, 0.16, 2.4, 6);
+    branchR.rotateZ(-0.74);
+    branchR.translate(0.92, 3.6, -0.15);
+    const crown = new THREE.ConeGeometry(1.35, 3.6, 6);
+    crown.translate(0, 5.4, 0);
+    const treeGeo = mergeGeometries([trunk, branchL, branchR, crown]) ?? crown;
+    trunk.dispose();
+    branchL.dispose();
+    branchR.dispose();
+    crown.dispose();
+
+    this.treeInstanced = new THREE.InstancedMesh(treeGeo, this.mats.silhouetteProp, 36);
     this.treeInstanced.frustumCulled = false;
-    for (let i = 0; i < 22; i++) {
+    for (let i = 0; i < 36; i++) {
       this.treeSeeds.push({
-        x: -38 + i * 3.7,
-        z: -8.5 - ((i * 5) % 14),
+        x: -44 + i * 3.85,
+        z: -10.5 - ((i * 5) % 16),
         scale: 0.8 + ((i * 13) % 5) * 0.22,
         rotY: i * 0.7,
       });
     }
     this.scene.add(this.treeInstanced);
 
-    // Funny Horror Flourish 1: Bouncing Jack-o'-Lantern Pumpkins along the cemetery curb
+    // Funny Horror Flourish 1: Bouncing Carved Jack-o'-Lantern Pumpkins along the cemetery curb
     const pumpkinGeo = new THREE.SphereGeometry(0.42, 12, 10);
     pumpkinGeo.scale(1.15, 0.84, 1.15);
     pumpkinGeo.translate(0, 0.35, 0);
-    this.pumpkinInstanced = new THREE.InstancedMesh(pumpkinGeo, this.mats.pumpkinOrange, 16);
+    this.pumpkinInstanced = new THREE.InstancedMesh(pumpkinGeo, this.mats.pumpkinOrange, 24);
     this.pumpkinInstanced.frustumCulled = false;
-    this.pumpkinRightInstanced = new THREE.InstancedMesh(pumpkinGeo, this.mats.pumpkinOrange, 16);
+    this.pumpkinRightInstanced = new THREE.InstancedMesh(pumpkinGeo, this.mats.pumpkinOrange, 24);
     this.pumpkinRightInstanced.frustumCulled = false;
     this.pumpkinRightInstanced.visible = false;
 
     const stemGeo = new THREE.CylinderGeometry(0.05, 0.08, 0.24, 5);
     stemGeo.translate(0, 0.78, 0);
-    this.pumpkinStemInstanced = new THREE.InstancedMesh(stemGeo, this.mats.stoneTrim, 16);
+    this.pumpkinStemInstanced = new THREE.InstancedMesh(stemGeo, this.mats.stoneTrim, 24);
     this.pumpkinStemInstanced.frustumCulled = false;
-    this.pumpkinStemRightInstanced = new THREE.InstancedMesh(stemGeo, this.mats.stoneTrim, 16);
+    this.pumpkinStemRightInstanced = new THREE.InstancedMesh(stemGeo, this.mats.stoneTrim, 24);
     this.pumpkinStemRightInstanced.frustumCulled = false;
     this.pumpkinStemRightInstanced.visible = false;
+
+    const faceGeo = new THREE.BoxGeometry(0.36, 0.22, 0.16);
+    faceGeo.translate(0, 0.36, 0.39);
+    this.pumpkinFaceInstanced = new THREE.InstancedMesh(faceGeo, this.mats.pumpkinGlow, 24);
+    this.pumpkinFaceInstanced.frustumCulled = false;
+    this.pumpkinFaceRightInstanced = new THREE.InstancedMesh(faceGeo, this.mats.pumpkinGlow, 24);
+    this.pumpkinFaceRightInstanced.frustumCulled = false;
+    this.pumpkinFaceRightInstanced.visible = false;
+
     this.scene.add(
       this.pumpkinInstanced,
       this.pumpkinRightInstanced,
       this.pumpkinStemInstanced,
       this.pumpkinStemRightInstanced,
+      this.pumpkinFaceInstanced,
+      this.pumpkinFaceRightInstanced,
     );
 
-    // Funny Horror Flourish 2: Flickering Roadside Iron Lantern Posts
-    const postGeo = new THREE.CylinderGeometry(0.06, 0.09, 2.3, 6);
-    postGeo.translate(0, 1.15, 0);
-    this.postInstanced = new THREE.InstancedMesh(postGeo, this.mats.ironDark, 14);
+    // Funny Horror Flourish 2: Multi-part Gothic Iron Lantern Streetlamps
+    const postGeo = new THREE.CylinderGeometry(0.06, 0.09, 2.7, 6);
+    postGeo.translate(0, 1.35, 0);
+    this.postInstanced = new THREE.InstancedMesh(postGeo, this.mats.ironDark, 22);
     this.postInstanced.frustumCulled = false;
-    this.postRightInstanced = new THREE.InstancedMesh(postGeo, this.mats.ironDark, 14);
+    this.postRightInstanced = new THREE.InstancedMesh(postGeo, this.mats.ironDark, 22);
     this.postRightInstanced.frustumCulled = false;
     this.postRightInstanced.visible = false;
 
-    const glowGeo = new THREE.OctahedronGeometry(0.22, 0);
-    glowGeo.translate(0, 2.42, 0);
-    this.lanternGlowInstanced = new THREE.InstancedMesh(glowGeo, this.mats.lanternFlame, 14);
+    const armBarGeo = new THREE.BoxGeometry(0.1, 0.08, 0.56);
+    armBarGeo.translate(0, 2.66, 0.22);
+    this.lampArmInstanced = new THREE.InstancedMesh(armBarGeo, this.mats.ironTrim, 22);
+    this.lampArmInstanced.frustumCulled = false;
+    this.lampArmRightInstanced = new THREE.InstancedMesh(armBarGeo, this.mats.ironTrim, 22);
+    this.lampArmRightInstanced.frustumCulled = false;
+    this.lampArmRightInstanced.visible = false;
+
+    const glowGeo = new THREE.OctahedronGeometry(0.24, 0);
+    glowGeo.translate(0, 2.46, 0.42);
+    this.lanternGlowInstanced = new THREE.InstancedMesh(glowGeo, this.mats.lanternFlame, 22);
     this.lanternGlowInstanced.frustumCulled = false;
-    this.lanternGlowRightInstanced = new THREE.InstancedMesh(glowGeo, this.mats.lanternFlame, 14);
+    this.lanternGlowRightInstanced = new THREE.InstancedMesh(glowGeo, this.mats.lanternFlame, 22);
     this.lanternGlowRightInstanced.frustumCulled = false;
     this.lanternGlowRightInstanced.visible = false;
+
     this.scene.add(
       this.postInstanced,
       this.postRightInstanced,
+      this.lampArmInstanced,
+      this.lampArmRightInstanced,
       this.lanternGlowInstanced,
       this.lanternGlowRightInstanced,
     );
@@ -467,21 +668,41 @@ export class FloppyThreeScene {
     // Funny Horror Flourish 3: Waving Skeletal Arms reaching out from graves
     const armGeo = new THREE.CylinderGeometry(0.055, 0.075, 0.85, 6);
     armGeo.translate(0, 0.42, 0);
-    this.handArmInstanced = new THREE.InstancedMesh(armGeo, this.mats.bone, 16);
+    this.handArmInstanced = new THREE.InstancedMesh(armGeo, this.mats.bone, 24);
     this.handArmInstanced.frustumCulled = false;
 
     const palmGeo = new THREE.BoxGeometry(0.24, 0.22, 0.08);
     palmGeo.translate(0, 0.92, 0);
-    this.handPalmInstanced = new THREE.InstancedMesh(palmGeo, this.mats.bone, 16);
+    this.handPalmInstanced = new THREE.InstancedMesh(palmGeo, this.mats.bone, 24);
     this.handPalmInstanced.frustumCulled = false;
     this.scene.add(this.handArmInstanced, this.handPalmInstanced);
 
-    // Funny Horror Flourish 4: Bobbing Goofy-Eyed Cemetery Sheet Ghosts
+    // Funny Horror Flourish 4: Circling Silhouette Bats near Haunted Towers & Moon
+    const batBody = new THREE.SphereGeometry(0.14, 6, 6);
+    batBody.scale(1.2, 0.9, 0.9);
+    const batWingL = new THREE.ConeGeometry(0.22, 0.54, 4);
+    batWingL.rotateX(-Math.PI * 0.42);
+    batWingL.rotateZ(0.28);
+    batWingL.translate(0, 0.08, -0.32);
+    const batWingR = new THREE.ConeGeometry(0.22, 0.54, 4);
+    batWingR.rotateX(Math.PI * 0.42);
+    batWingR.rotateZ(0.28);
+    batWingR.translate(0, 0.08, 0.32);
+    const skyBatGeo = mergeGeometries([batBody, batWingL, batWingR]) ?? batBody;
+    batBody.dispose();
+    batWingL.dispose();
+    batWingR.dispose();
+
+    this.skyBatInstanced = new THREE.InstancedMesh(skyBatGeo, this.mats.ravenWing, 18);
+    this.skyBatInstanced.frustumCulled = false;
+    this.scene.add(this.skyBatInstanced);
+
+    // Funny Horror Flourish 5: Bobbing Goofy-Eyed Cemetery Sheet Ghosts
     const ghostBodyGeo = new THREE.ConeGeometry(0.44, 1.15, 10);
     const ghostHeadGeo = new THREE.SphereGeometry(0.29, 10, 10);
     const ghostArmGeo = new THREE.CapsuleGeometry(0.075, 0.26, 4, 6);
     const ghostEyeGeo = new THREE.SphereGeometry(0.07, 8, 8);
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 10; i++) {
       const root = new THREE.Group();
       const body = new THREE.Mesh(ghostBodyGeo, this.mats.ghostSheet);
       body.position.y = 0.58;
@@ -514,35 +735,35 @@ export class FloppyThreeScene {
         root,
         leftArm,
         rightArm,
-        baseX: -28 + i * 11.5,
-        baseZ: -4.4 - (i % 3) * 2.2,
+        baseX: -36 + i * 13.8,
+        baseZ: -4.6 - (i % 4) * 2.2,
         phase: i * 1.35,
       };
       this.scene.add(root);
       this.ghostActors.push(actor);
     }
 
-    // Multi-layered Rolling 3D Environmental Fog Banks
-    const mistGeo = new THREE.PlaneGeometry(11, 3.6);
+    // Multi-layered Rolling 3D Environmental Fog Banks spanning the full panoramic vista
+    const mistGeo = new THREE.PlaneGeometry(13, 4.0);
     this.mistMaterial = new THREE.MeshBasicMaterial({
       map: this.mats.mistTexture,
       color: initTheme.mistHex,
       transparent: true,
       depthWrite: false,
-      opacity: 0.36,
+      opacity: 0.34,
       side: THREE.DoubleSide,
     });
 
-    for (let i = 0; i < 24; i++) {
-      const isForeground = i % 6 === 0;
+    for (let i = 0; i < 32; i++) {
+      const isForeground = i % 7 === 0;
       const isUpperHaze = i % 4 === 2;
       const m = new THREE.Mesh(mistGeo, this.mistMaterial);
       const seed = {
-        x: -28 + i * 2.6,
-        y: isUpperHaze ? 5.5 + (i % 3) * 2.4 : 0.75 + (i % 3) * 0.55,
-        z: isForeground ? 1.8 : -1.5 - (i % 5) * 3.1,
+        x: -42 + i * 4.35,
+        y: isUpperHaze ? 5.8 + (i % 3) * 2.5 : 0.8 + (i % 3) * 0.6,
+        z: isForeground ? 1.8 : -2.2 - (i % 5) * 4.2,
         speed: isForeground ? 0.62 : 0.28 + (i % 4) * 0.08,
-        scaleX: isUpperHaze ? 1.45 : 0.95 + (i % 3) * 0.25,
+        scaleX: isUpperHaze ? 1.5 : 1.0 + (i % 3) * 0.25,
         scaleY: isUpperHaze ? 1.35 : 0.85 + (i % 2) * 0.25,
         phase: i * 0.9,
       };
@@ -747,7 +968,7 @@ export class FloppyThreeScene {
       this.hasInitCam = true;
     }
 
-    // Smoothly blend camera mode (0 = 3P side view, 1 = 1P raven eye)
+    // Smoothly blend camera mode (0 = 3P panoramic side-quarter view, 1 = 1P raven eye)
     const targetBlend = state.cameraMode === 'first-person' ? 1 : 0;
     this.camBlend = THREE.MathUtils.damp(this.camBlend, targetBlend, 8.5, state.dtSec);
     if (Math.abs(this.camBlend - targetBlend) < 0.002) {
@@ -758,9 +979,13 @@ export class FloppyThreeScene {
     this.raven.root.visible = this.camBlend < 0.65;
     const showRightCorridor = this.camBlend > 0.25;
     this.tombstoneRightInstanced.visible = showRightCorridor;
+    this.fencePostRightInstanced.visible = showRightCorridor;
+    this.fenceRailRightInstanced.visible = showRightCorridor;
     this.pumpkinRightInstanced.visible = showRightCorridor;
     this.pumpkinStemRightInstanced.visible = showRightCorridor;
+    this.pumpkinFaceRightInstanced.visible = showRightCorridor;
     this.postRightInstanced.visible = showRightCorridor;
+    this.lampArmRightInstanced.visible = showRightCorridor;
     this.lanternGlowRightInstanced.visible = showRightCorridor;
 
     // 1. Update Raven 3D Transform & Wing / Super-Bird / Crash Kinematics
@@ -807,7 +1032,7 @@ export class FloppyThreeScene {
     );
     this.ravenAuraLight.distance = THREE.MathUtils.damp(
       this.ravenAuraLight.distance,
-      state.godMode ? 12 : 7.5,
+      state.godMode ? 12 : 8.5,
       8,
       state.dtSec,
     );
@@ -820,14 +1045,89 @@ export class FloppyThreeScene {
     (this.contactShadowMesh.material as THREE.MeshBasicMaterial).opacity =
       0.52 * (1 - heightRatio * 0.85);
 
-    // 2. Scroll Ground Cobble UV & Background Cemetery Props
+    // 2. Scroll Ground Cobble UV, Built Structures & Cemetery Props across wide 140-unit horizon
     const scrollWorld = state.scrollOffset * WORLD_SCALE;
     this.mats.groundMap.offset.x = scrollWorld * 0.14;
 
-    const tombWrap = 78;
+    // Built Gothic Mausoleums
+    for (let i = 0; i < this.mausoleums.length; i++) {
+      const m = this.mausoleums[i];
+      if (m.rightSide) {
+        m.root.visible = showRightCorridor;
+        if (!showRightCorridor) continue;
+      }
+      m.root.position.set(wrapWorldX(m.baseX, scrollWorld * 0.72), 0, m.baseZ);
+    }
+
+    // Built Crooked Haunted Manors & Weathervanes
+    for (let i = 0; i < this.manors.length; i++) {
+      const m = this.manors[i];
+      m.rig.root.position.set(wrapWorldX(m.baseX, scrollWorld * 0.42), 0, m.baseZ);
+      m.rig.vane.rotation.y = elapsedSec * (state.godMode ? 5.5 : 1.4) + m.phase;
+      // Subtle playful window wink on one window per manor
+      const winkWin = m.rig.windows[i % m.rig.windows.length];
+      winkWin.visible = Math.sin(elapsedSec * 2.1 + m.phase) > -0.78;
+    }
+
+    // Bubbling Witch Cauldrons beside roadside crypts
+    for (let i = 0; i < this.cauldrons.length; i++) {
+      const c = this.cauldrons[i];
+      c.rig.root.position.set(wrapWorldX(c.baseX, scrollWorld * 0.72), 0, c.baseZ);
+      for (let b = 0; b < c.rig.bubbles.length; b++) {
+        const bubble = c.rig.bubbles[b];
+        const cycle = (elapsedSec * (state.godMode ? 2.4 : 1.35) + c.phase + b * 0.34) % 1;
+        bubble.position.y = 0.92 + cycle * 0.75;
+        const popScale = Math.sin(cycle * Math.PI) * 1.25;
+        bubble.scale.setScalar(Math.max(0.1, popScale));
+      }
+    }
+
+    // Distant Jagged Mountain / Cathedral Horizon Ridge
+    for (let i = 0; i < this.ridgeSeeds.length; i++) {
+      const s = this.ridgeSeeds[i];
+      _dummy.position.set(wrapWorldX(s.x, scrollWorld * 0.16), 0, s.z);
+      _dummy.rotation.set(0, s.rotY, 0);
+      _dummy.scale.set(s.sx, s.sy, s.sz);
+      _dummy.updateMatrix();
+      this.ridgeInstanced.setMatrixAt(i, _dummy.matrix);
+    }
+    this.ridgeInstanced.instanceMatrix.needsUpdate = true;
+
+    // Continuous Wrought-Iron Cemetery Fence Posts & Rails
+    const fenceStep = ENV_SPAN / 36;
+    for (let i = 0; i < 36; i++) {
+      const wx = wrapWorldX(ENV_MIN_X + i * fenceStep, scrollWorld);
+      _dummy.position.set(wx, 0, -3.35);
+      _dummy.rotation.set(0, 0, 0);
+      _dummy.scale.setScalar(1);
+      _dummy.updateMatrix();
+      this.fencePostInstanced.setMatrixAt(i, _dummy.matrix);
+
+      _dummy.position.set(wx + fenceStep * 0.5, 0, -3.35);
+      _dummy.updateMatrix();
+      this.fenceRailInstanced.setMatrixAt(i, _dummy.matrix);
+
+      if (showRightCorridor) {
+        _dummy.position.set(wx, 0, 3.35);
+        _dummy.updateMatrix();
+        this.fencePostRightInstanced.setMatrixAt(i, _dummy.matrix);
+
+        _dummy.position.set(wx + fenceStep * 0.5, 0, 3.35);
+        _dummy.updateMatrix();
+        this.fenceRailRightInstanced.setMatrixAt(i, _dummy.matrix);
+      }
+    }
+    this.fencePostInstanced.instanceMatrix.needsUpdate = true;
+    this.fenceRailInstanced.instanceMatrix.needsUpdate = true;
+    if (showRightCorridor) {
+      this.fencePostRightInstanced.instanceMatrix.needsUpdate = true;
+      this.fenceRailRightInstanced.instanceMatrix.needsUpdate = true;
+    }
+
+    // Tombstones & Celtic Stone Crosses
     for (let i = 0; i < this.tombstoneSeeds.length; i++) {
       const s = this.tombstoneSeeds[i];
-      const wrappedX = ((((s.x - scrollWorld * 0.55 + 39) % tombWrap) + tombWrap) % tombWrap) - 39;
+      const wrappedX = wrapWorldX(s.x, scrollWorld * 0.62);
       _dummy.position.set(wrappedX, 0, s.z);
       _dummy.rotation.set(0, s.rotY, i % 4 === 0 ? 0.08 : -0.04);
       _dummy.scale.setScalar(s.scale);
@@ -835,7 +1135,7 @@ export class FloppyThreeScene {
       this.tombstoneInstanced.setMatrixAt(i, _dummy.matrix);
 
       if (showRightCorridor) {
-        _dummy.position.set(wrappedX + 1.2, 0, -s.z);
+        _dummy.position.set(wrappedX + 1.4, 0, -s.z);
         _dummy.rotation.set(0, -s.rotY, i % 3 === 0 ? -0.07 : 0.04);
         _dummy.updateMatrix();
         this.tombstoneRightInstanced.setMatrixAt(i, _dummy.matrix);
@@ -846,71 +1146,85 @@ export class FloppyThreeScene {
       this.tombstoneRightInstanced.instanceMatrix.needsUpdate = true;
     }
 
-    const treeWrap = 82;
+    for (let i = 0; i < this.crossSeeds.length; i++) {
+      const s = this.crossSeeds[i];
+      _dummy.position.set(wrapWorldX(s.x, scrollWorld * 0.62), 0, s.z);
+      _dummy.rotation.set(0, s.rotY, (i % 2 === 0 ? 1 : -1) * 0.06);
+      _dummy.scale.setScalar(s.scale);
+      _dummy.updateMatrix();
+      this.crossInstanced.setMatrixAt(i, _dummy.matrix);
+    }
+    this.crossInstanced.instanceMatrix.needsUpdate = true;
+
+    // Crooked Dead Trees
     for (let i = 0; i < this.treeSeeds.length; i++) {
       const s = this.treeSeeds[i];
-      const wrappedX = ((((s.x - scrollWorld * 0.32 + 41) % treeWrap) + treeWrap) % treeWrap) - 41;
-      _dummy.position.set(wrappedX, 0, s.z);
-      _dummy.rotation.set(0, s.rotY, ((i % 3) - 1) * 0.06);
+      _dummy.position.set(wrapWorldX(s.x, scrollWorld * 0.34), 0, s.z);
+      _dummy.rotation.set(0, s.rotY, ((i % 3) - 1) * 0.07);
       _dummy.scale.setScalar(s.scale);
       _dummy.updateMatrix();
       this.treeInstanced.setMatrixAt(i, _dummy.matrix);
     }
     this.treeInstanced.instanceMatrix.needsUpdate = true;
 
-    // Bouncing roadside Jack-o'-Lantern pumpkins
-    const pumpkinWrap = 64;
-    for (let i = 0; i < 16; i++) {
-      const baseX = -32 + i * 4.1;
-      const wrappedX = ((((baseX - scrollWorld + 32) % pumpkinWrap) + pumpkinWrap) % pumpkinWrap) - 32;
-      const hop = Math.abs(Math.sin(elapsedSec * 3.4 + i * 0.85)) * 0.16;
+    // Bouncing Carved Jack-o'-Lantern Pumpkins
+    const pumpkinStep = ENV_SPAN / 24;
+    for (let i = 0; i < 24; i++) {
+      const wrappedX = wrapWorldX(ENV_MIN_X + i * pumpkinStep, scrollWorld);
+      const hop = Math.abs(Math.sin(elapsedSec * 3.4 + i * 0.85)) * 0.18;
       const tilt = Math.sin(elapsedSec * 3.4 + i * 0.85) * 0.14;
       const pScale = 0.85 + (i % 3) * 0.14;
 
-      _dummy.position.set(wrappedX, hop, -2.95);
-      _dummy.rotation.set(0, i * 0.6, tilt);
+      _dummy.position.set(wrappedX, hop, -3.05);
+      _dummy.rotation.set(0, (i % 3) * 0.18, tilt);
       _dummy.scale.setScalar(pScale);
       _dummy.updateMatrix();
       this.pumpkinInstanced.setMatrixAt(i, _dummy.matrix);
       this.pumpkinStemInstanced.setMatrixAt(i, _dummy.matrix);
+      this.pumpkinFaceInstanced.setMatrixAt(i, _dummy.matrix);
 
       if (showRightCorridor) {
-        _dummy.position.set(wrappedX + 1.8, hop, 2.95);
-        _dummy.rotation.set(0, -i * 0.6, -tilt);
+        _dummy.position.set(wrappedX + 1.8, hop, 3.05);
+        _dummy.rotation.set(0, Math.PI - (i % 3) * 0.18, -tilt);
         _dummy.updateMatrix();
         this.pumpkinRightInstanced.setMatrixAt(i, _dummy.matrix);
         this.pumpkinStemRightInstanced.setMatrixAt(i, _dummy.matrix);
+        this.pumpkinFaceRightInstanced.setMatrixAt(i, _dummy.matrix);
       }
     }
     this.pumpkinInstanced.instanceMatrix.needsUpdate = true;
     this.pumpkinStemInstanced.instanceMatrix.needsUpdate = true;
+    this.pumpkinFaceInstanced.instanceMatrix.needsUpdate = true;
     if (showRightCorridor) {
       this.pumpkinRightInstanced.instanceMatrix.needsUpdate = true;
       this.pumpkinStemRightInstanced.instanceMatrix.needsUpdate = true;
+      this.pumpkinFaceRightInstanced.instanceMatrix.needsUpdate = true;
     }
 
-    // Flickering roadside wrought-iron lantern posts
-    const postWrap = 70;
-    for (let i = 0; i < 14; i++) {
-      const baseX = -35 + i * 5.0;
-      const wrappedX = ((((baseX - scrollWorld + 35) % postWrap) + postWrap) % postWrap) - 35;
+    // Flickering Multi-Part Gothic Lantern Posts
+    const postStep = ENV_SPAN / 22;
+    for (let i = 0; i < 22; i++) {
+      const wrappedX = wrapWorldX(ENV_MIN_X + i * postStep, scrollWorld);
       const flicker = 0.86 + Math.sin(elapsedSec * 11 + i * 1.9) * 0.18;
 
-      _dummy.position.set(wrappedX, 0, -2.65);
-      _dummy.rotation.set(0, 0, (i % 2 === 0 ? 1 : -1) * 0.03);
+      _dummy.position.set(wrappedX, 0, -2.92);
+      _dummy.rotation.set(0, 0, (i % 2 === 0 ? 1 : -1) * 0.025);
       _dummy.scale.setScalar(1);
       _dummy.updateMatrix();
       this.postInstanced.setMatrixAt(i, _dummy.matrix);
+      this.lampArmInstanced.setMatrixAt(i, _dummy.matrix);
 
       _dummy.scale.setScalar(flicker);
       _dummy.updateMatrix();
       this.lanternGlowInstanced.setMatrixAt(i, _dummy.matrix);
 
       if (showRightCorridor) {
-        _dummy.position.set(wrappedX + 2.5, 0, 2.65);
+        _dummy.position.set(wrappedX + 2.5, 0, 2.92);
+        _dummy.rotation.set(0, Math.PI, (i % 2 === 0 ? -1 : 1) * 0.025);
         _dummy.scale.setScalar(1);
         _dummy.updateMatrix();
         this.postRightInstanced.setMatrixAt(i, _dummy.matrix);
+        this.lampArmRightInstanced.setMatrixAt(i, _dummy.matrix);
 
         _dummy.scale.setScalar(flicker);
         _dummy.updateMatrix();
@@ -918,19 +1232,20 @@ export class FloppyThreeScene {
       }
     }
     this.postInstanced.instanceMatrix.needsUpdate = true;
+    this.lampArmInstanced.instanceMatrix.needsUpdate = true;
     this.lanternGlowInstanced.instanceMatrix.needsUpdate = true;
     if (showRightCorridor) {
       this.postRightInstanced.instanceMatrix.needsUpdate = true;
+      this.lampArmRightInstanced.instanceMatrix.needsUpdate = true;
       this.lanternGlowRightInstanced.instanceMatrix.needsUpdate = true;
     }
 
-    // Waving skeletal arms popping out beside graves
-    const handWrap = 72;
-    for (let i = 0; i < 16; i++) {
-      const baseX = -34 + i * 4.5;
-      const wrappedX = ((((baseX - scrollWorld * 0.55 + 36) % handWrap) + handWrap) % handWrap) - 36;
+    // Waving Skeletal Arms popping out beside graves
+    const handStep = ENV_SPAN / 24;
+    for (let i = 0; i < 24; i++) {
+      const wrappedX = wrapWorldX(ENV_MIN_X + i * handStep, scrollWorld * 0.62);
       const wave = Math.sin(elapsedSec * (state.godMode ? 8.5 : 4.2) + i * 1.2) * 0.36;
-      const zPos = -3.8 - (i % 4) * 1.9;
+      const zPos = -4.0 - (i % 4) * 1.9;
 
       _dummy.position.set(wrappedX, 0, zPos);
       _dummy.rotation.set(0, (i % 3) * 0.4, wave);
@@ -942,12 +1257,24 @@ export class FloppyThreeScene {
     this.handArmInstanced.instanceMatrix.needsUpdate = true;
     this.handPalmInstanced.instanceMatrix.needsUpdate = true;
 
+    // Circling Sky Silhouette Bats soaring near the Haunted Towers & Moon
+    for (let i = 0; i < 18; i++) {
+      const baseX = wrapWorldX(-38 + i * 7.8, scrollWorld * 0.25);
+      const flapY = Math.sin(elapsedSec * 12 + i * 1.7) * 0.28;
+      const orbitZ = -12 - (i % 5) * 4.5 + Math.sin(elapsedSec * 1.1 + i) * 1.8;
+      const skyY = playableWorldH * 0.66 + (i % 4) * 1.6 + Math.cos(elapsedSec * 1.8 + i) * 0.9;
+      _dummy.position.set(baseX + Math.sin(elapsedSec * 1.4 + i) * 1.5, skyY + flapY, orbitZ);
+      _dummy.rotation.set(flapY * 0.6, Math.cos(elapsedSec + i) * 0.4, Math.sin(elapsedSec * 14 + i) * 0.35);
+      _dummy.scale.setScalar(0.85 + (i % 3) * 0.22);
+      _dummy.updateMatrix();
+      this.skyBatInstanced.setMatrixAt(i, _dummy.matrix);
+    }
+    this.skyBatInstanced.instanceMatrix.needsUpdate = true;
+
     // Cute-creepy bobbing cemetery sheet ghosts
-    const ghostWrap = 69;
     for (let i = 0; i < this.ghostActors.length; i++) {
       const g = this.ghostActors[i];
-      const wrappedX =
-        ((((g.baseX - scrollWorld * 0.58 + 34.5) % ghostWrap) + ghostWrap) % ghostWrap) - 34.5;
+      const wrappedX = wrapWorldX(g.baseX, scrollWorld * 0.64);
       const bobY = (state.godMode ? 0.35 : 0.85) + Math.sin(elapsedSec * 2.6 + g.phase) * 0.38;
       const sideZ = showRightCorridor && i % 2 === 1 ? -g.baseZ : g.baseZ;
       g.root.position.set(wrappedX, bobY, sideZ);
@@ -959,12 +1286,10 @@ export class FloppyThreeScene {
     }
 
     // Multi-layered rolling 3D fog banks (rotate slightly toward camera in 1P)
-    const mistWrap = 76;
     for (let i = 0; i < this.mistPlanes.length; i++) {
       const m = this.mistPlanes[i];
       const seed = this.mistSeeds[i];
-      const driftX = seed.x - scrollWorld * seed.speed - elapsedSec * 0.45;
-      const wrappedX = ((((driftX + 38) % mistWrap) + mistWrap) % mistWrap) - 38;
+      const wrappedX = wrapWorldX(seed.x, scrollWorld * seed.speed + elapsedSec * 0.45);
       m.position.x = wrappedX;
       m.position.y = seed.y + Math.sin(elapsedSec * 0.9 + seed.phase) * 0.32;
       m.rotation.y = this.camBlend * (Math.PI * 0.44);
@@ -1103,23 +1428,31 @@ export class FloppyThreeScene {
       this.rimLight.intensity = 1.35;
     }
 
-    // 7. Dynamic 3D Camera (Smoothly blended between Side View and First-Person Raven View)
+    // 7. Dynamic 3D Camera (Panoramic 3/4 Vista in 3P -> Full Environment + Next Obstacles, smoothly blended to 1P)
+    const aspect = Math.max(0.45, this.camera.aspect);
+    const baseFov3P = THREE.MathUtils.clamp(49 + (1 - Math.min(1, aspect)) * 10, 48, 56);
     const godFovBoost = state.godMode ? 2.5 : 0;
-    const targetFov = THREE.MathUtils.lerp(44 + godFovBoost, 74 + godFovBoost, this.camBlend);
+    const targetFov = THREE.MathUtils.lerp(baseFov3P + godFovBoost, 74 + godFovBoost, this.camBlend);
     if (Math.abs(targetFov - this.camera.fov) > 0.05) {
       this.camera.fov = targetFov;
       this.camera.updateProjectionMatrix();
     }
 
-    const fovRad3P = THREE.MathUtils.degToRad(44 * 0.5);
-    const neededDist = (playableWorldH * 0.53) / Math.tan(fovRad3P);
-    const camZ3P = THREE.MathUtils.clamp(neededDist, 14.5, 30);
-
-    const lookCenterX = THREE.MathUtils.clamp(
-      (world.width * 0.5 - birdAnchorPx) * WORLD_SCALE * 0.72,
-      1.2,
-      5.5,
+    const fovRad3P = THREE.MathUtils.degToRad(baseFov3P * 0.5);
+    const neededDist = (playableWorldH * 0.54) / Math.tan(fovRad3P);
+    const camZ3P = THREE.MathUtils.clamp(
+      neededDist * (aspect < 0.9 ? 1.24 : 1.12),
+      18,
+      31,
     );
+
+    // Gentle forward 3/4 yaw so the whole gothic estate & upcoming chain of 3-5 obstacles stay visible
+    const yaw3P = THREE.MathUtils.clamp(aspect * 0.34, 0.18, 0.42);
+    const cosY = Math.cos(yaw3P);
+    const sinY = Math.sin(yaw3P);
+    const birdDepth = camZ3P / cosY;
+    const desiredBirdRight = -0.46 * birdDepth * Math.tan(fovRad3P) * aspect;
+    const camX3P = birdWX - (camZ3P * sinY + desiredBirdRight) / cosY;
 
     const targetCamY3P = playableWorldH * 0.48 + (birdWY - playableWorldH * 0.48) * 0.14;
     this.smoothCamY = THREE.MathUtils.damp(this.smoothCamY, targetCamY3P, 6, state.dtSec);
@@ -1127,15 +1460,20 @@ export class FloppyThreeScene {
     const shakeX = state.shakeOffset.x * WORLD_SCALE * 1.4;
     const shakeY = state.shakeOffset.y * WORLD_SCALE * 1.4;
 
-    _camPos3P.set(lookCenterX + 1.1 + shakeX, this.smoothCamY + 0.5 + shakeY, camZ3P);
+    _camPos3P.set(camX3P + shakeX, this.smoothCamY + 0.9 + shakeY, camZ3P);
 
     const targetPitch3P = world.isIdle
       ? 0
       : THREE.MathUtils.clamp(-world.bird.velocity.y * 0.008, -0.06, 0.06);
     this.smoothCamPitch = THREE.MathUtils.damp(this.smoothCamPitch, targetPitch3P, 5, state.dtSec);
-    _look3P.set(lookCenterX, playableWorldH * 0.47 + this.smoothCamPitch * 6, 0);
+    const lookDist3P = 28;
+    _look3P.set(
+      camX3P + sinY * lookDist3P,
+      playableWorldH * 0.46 + this.smoothCamPitch * 5.5,
+      camZ3P - cosY * lookDist3P,
+    );
 
-    // First-person cockpit camera inside the raven looking straight down +X (silky damped pitch & height)
+    // First-person cockpit camera inside the raven looking straight down +X
     const targetFpPitchOffset = world.isIdle
       ? Math.sin(elapsedSec * 3.2) * 0.3
       : state.crashMode === 'splat'
@@ -1151,7 +1489,7 @@ export class FloppyThreeScene {
     const targetFpY = state.crashMode === 'splat' ? 0.36 : birdWY + 0.14;
     this.smoothFpY = THREE.MathUtils.damp(this.smoothFpY, targetFpY, 34, state.dtSec);
     _camPos1P.set(birdWX + 0.32 + shakeX * 0.6, this.smoothFpY + shakeY * 0.6, 0);
-    _look1P.set(birdWX + 14, this.smoothFpY + this.smoothFpPitch, 0);
+    _look1P.set(birdWX + 16, this.smoothFpY + this.smoothFpPitch, 0);
 
     this.camera.position.lerpVectors(_camPos3P, _camPos1P, this.camBlend);
     const lookTarget = _look3P.lerp(_look1P, this.camBlend);
@@ -1174,11 +1512,12 @@ export class FloppyThreeScene {
       this.fpRoll = 0;
     }
 
-    // Keep moon in clear view and rotate its expressive spooky face toward the active camera
-    _moon3P.set(lookCenterX + 11, playableWorldH * 0.82, -36);
-    _moon1P.set(birdWX + 46, playableWorldH * 0.72, -5.5);
+    // Keep moon majestically framed in upper sky and face its expressive spooky features toward camera
+    _moon3P.set(birdWX + 32, playableWorldH * 0.85, -46);
+    _moon1P.set(birdWX + 56, playableWorldH * 0.78, -8);
     this.moonGroup.position.lerpVectors(_moon3P, _moon1P, this.camBlend);
-    this.moonFaceGroup.rotation.y = -this.camBlend * (Math.PI * 0.5);
+    this.moonFaceGroup.lookAt(this.camera.position);
+
     const eyeScale = state.godMode ? 1.38 : 1.0;
     const eyeSquint = state.godMode ? 1.38 : 0.72;
     for (let i = 0; i < this.moonEyes.length; i++) {
@@ -1194,8 +1533,8 @@ export class FloppyThreeScene {
       1,
     );
 
-    this.keyLight.position.set(lookCenterX + 6, playableWorldH + 10, 14);
-    this.keyLight.target.position.set(lookCenterX, playableWorldH * 0.4, 0);
+    this.keyLight.position.set(birdWX + 10, playableWorldH + 12, 18);
+    this.keyLight.target.position.set(birdWX + 12, playableWorldH * 0.4, 0);
 
     // 8. Optional Matter.js 3D Hitbox Wireframes
     this.debugGroup.visible = state.showHitboxes;

@@ -25,8 +25,14 @@ export interface HorrorMaterialLibrary {
   batWing: THREE.MeshStandardMaterial;
   silhouetteProp: THREE.MeshStandardMaterial;
   pumpkinOrange: THREE.MeshStandardMaterial;
+  pumpkinGlow: THREE.MeshStandardMaterial;
   lanternFlame: THREE.MeshStandardMaterial;
   ghostSheet: THREE.MeshStandardMaterial;
+  manorWall: THREE.MeshStandardMaterial;
+  roofSlate: THREE.MeshStandardMaterial;
+  windowGlow: THREE.MeshStandardMaterial;
+  cauldronBrew: THREE.MeshStandardMaterial;
+  horizonRidge: THREE.MeshStandardMaterial;
   mistTexture: THREE.CanvasTexture;
   contactShadowTexture: THREE.CanvasTexture;
   groundMap: THREE.CanvasTexture;
@@ -99,13 +105,13 @@ function createCobbleTexture(maxAnisotropy: number): {
   colorMap.colorSpace = THREE.SRGBColorSpace;
   colorMap.wrapS = THREE.RepeatWrapping;
   colorMap.wrapT = THREE.RepeatWrapping;
-  colorMap.repeat.set(14, 4);
+  colorMap.repeat.set(26, 4);
   colorMap.anisotropy = maxAnisotropy;
 
   const bumpMap = new THREE.CanvasTexture(bCanvas);
   bumpMap.wrapS = THREE.RepeatWrapping;
   bumpMap.wrapT = THREE.RepeatWrapping;
-  bumpMap.repeat.set(14, 4);
+  bumpMap.repeat.set(26, 4);
   bumpMap.anisotropy = maxAnisotropy;
 
   return { colorMap, bumpMap };
@@ -403,9 +409,17 @@ export function createHorrorMaterialLibrary(
   const pumpkinOrange = new THREE.MeshStandardMaterial({
     color: 0xea580c,
     emissive: 0x7c2d12,
-    emissiveIntensity: 0.35,
+    emissiveIntensity: 0.42,
     roughness: 0.65,
     metalness: 0.05,
+  });
+
+  const pumpkinGlow = new THREE.MeshStandardMaterial({
+    color: 0xfef08a,
+    emissive: 0xf97316,
+    emissiveIntensity: 2.3,
+    roughness: 0.25,
+    metalness: 0.0,
   });
 
   const lanternFlame = new THREE.MeshStandardMaterial({
@@ -423,7 +437,42 @@ export function createHorrorMaterialLibrary(
     roughness: 0.78,
     metalness: 0.0,
     transparent: true,
-    opacity: 0.84,
+    opacity: 0.86,
+  });
+
+  const manorWall = new THREE.MeshStandardMaterial({
+    map: stoneMap,
+    color: 0x262936,
+    metalness: 0.14,
+    roughness: 0.84,
+  });
+
+  const roofSlate = new THREE.MeshStandardMaterial({
+    color: 0x161922,
+    metalness: 0.24,
+    roughness: 0.62,
+  });
+
+  const windowGlow = new THREE.MeshStandardMaterial({
+    color: 0xfef08a,
+    emissive: 0xf59e0b,
+    emissiveIntensity: 1.95,
+    roughness: 0.22,
+    metalness: 0.05,
+  });
+
+  const cauldronBrew = new THREE.MeshStandardMaterial({
+    color: 0x4ade80,
+    emissive: 0x16a34a,
+    emissiveIntensity: 2.1,
+    roughness: 0.22,
+    metalness: 0.08,
+  });
+
+  const horizonRidge = new THREE.MeshStandardMaterial({
+    color: 0x0f141e,
+    roughness: 0.94,
+    metalness: 0.04,
   });
 
   const allMaterials = [
@@ -451,8 +500,14 @@ export function createHorrorMaterialLibrary(
     batWing,
     silhouetteProp,
     pumpkinOrange,
+    pumpkinGlow,
     lanternFlame,
     ghostSheet,
+    manorWall,
+    roofSlate,
+    windowGlow,
+    cauldronBrew,
+    horizonRidge,
   ];
 
   const allTextures = [
@@ -490,8 +545,14 @@ export function createHorrorMaterialLibrary(
     batWing,
     silhouetteProp,
     pumpkinOrange,
+    pumpkinGlow,
     lanternFlame,
     ghostSheet,
+    manorWall,
+    roofSlate,
+    windowGlow,
+    cauldronBrew,
+    horizonRidge,
     mistTexture,
     contactShadowTexture,
     groundMap,

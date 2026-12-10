@@ -743,6 +743,215 @@ export function createHazardRig(
   };
 }
 
+export interface HauntedManorRig {
+  root: THREE.Group;
+  windows: THREE.Mesh[];
+  vane: THREE.Group;
+}
+
+export interface CauldronRig {
+  root: THREE.Group;
+  bubbles: THREE.Mesh[];
+}
+
+export function createCryptMausoleumGroup(
+  mats: HorrorMaterialLibrary,
+  variant: number,
+): THREE.Group {
+  const root = new THREE.Group();
+  const hScale = 1 + (variant % 3) * 0.22;
+
+  // 1. Stepped stone plinth (bottom at y = 0)
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.36, 3.0), mats.stoneTrim);
+  plinth.position.y = 0.18;
+  plinth.castShadow = true;
+  plinth.receiveShadow = true;
+  root.add(plinth);
+
+  // 2. Main stone chamber
+  const wallH = 2.6 * hScale;
+  const walls = new THREE.Mesh(new THREE.BoxGeometry(2.8, wallH, 2.35), mats.manorWall);
+  walls.position.y = 0.36 + wallH * 0.5;
+  walls.castShadow = true;
+  walls.receiveShadow = true;
+  root.add(walls);
+
+  // 3. Corner stone buttresses
+  const buttressGeo = new THREE.BoxGeometry(0.36, wallH * 0.94, 0.36);
+  for (const bx of [-1.32, 1.32]) {
+    for (const bz of [-1.08, 1.08]) {
+      const b = new THREE.Mesh(buttressGeo, mats.stoneTrim);
+      b.position.set(bx, 0.36 + wallH * 0.47, bz);
+      root.add(b);
+    }
+  }
+
+  // 4. Steep gothic pitched roof (4-sided pyramid stretched)
+  const roofH = 1.65 * hScale;
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(2.25, roofH, 4), mats.roofSlate);
+  roof.rotation.y = Math.PI / 4;
+  roof.scale.set(1.06, 1, 0.92);
+  roof.position.y = 0.36 + wallH + roofH * 0.5;
+  roof.castShadow = true;
+  root.add(roof);
+
+  // 5. Spire / cross finial at roof peak
+  const peakY = 0.36 + wallH + roofH;
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 0.95, 6), mats.ironTrim);
+  post.position.y = peakY + 0.42;
+  root.add(post);
+
+  const crossBar = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.08, 0.08), mats.ironTrim);
+  crossBar.position.y = peakY + 0.66;
+  crossBar.rotation.z = variant % 2 === 0 ? 0.08 : -0.1;
+  root.add(crossBar);
+
+  // 6. Arched doorway & eerie warm interior slit facing track (+Z and -X)
+  const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(0.96, 1.45, 0.24), mats.stoneTrim);
+  doorFrame.position.set(0, 0.36 + 0.72, 1.15);
+  root.add(doorFrame);
+
+  const doorGlow = new THREE.Mesh(new THREE.BoxGeometry(0.56, 1.12, 0.28), mats.windowGlow);
+  doorGlow.position.set(0, 0.36 + 0.64, 1.16);
+  root.add(doorGlow);
+
+  // Side rose window on -X face (visible when looking down road)
+  const sideWin = new THREE.Mesh(new THREE.CircleGeometry(0.32, 8), mats.windowGlow);
+  sideWin.rotation.y = -Math.PI / 2;
+  sideWin.position.set(-1.42, 0.36 + wallH * 0.62, 0);
+  root.add(sideWin);
+
+  return root;
+}
+
+export function createHauntedManorGroup(
+  mats: HorrorMaterialLibrary,
+  variant: number,
+): HauntedManorRig {
+  const root = new THREE.Group();
+  const windows: THREE.Mesh[] = [];
+  const tallScale = 1 + (variant % 3) * 0.18;
+
+  // 1. Stone foundation plinth
+  const base = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.5, 4.2), mats.stoneTrim);
+  base.position.y = 0.25;
+  root.add(base);
+
+  // 2. Main two-story manor hall
+  const hallH = 4.6 * tallScale;
+  const hall = new THREE.Mesh(new THREE.BoxGeometry(4.4, hallH, 3.4), mats.manorWall);
+  hall.position.set(-0.35, 0.5 + hallH * 0.5, 0);
+  hall.rotation.z = (variant % 2 === 0 ? 1 : -1) * 0.025; // Playful crooked lean
+  root.add(hall);
+
+  // 3. Pitched gable roof on main hall
+  const hallRoof = new THREE.Mesh(new THREE.ConeGeometry(3.4, 2.5, 4), mats.roofSlate);
+  hallRoof.rotation.y = Math.PI / 4;
+  hallRoof.scale.set(1.08, 1, 0.85);
+  hallRoof.position.set(-0.35, 0.5 + hallH + 1.2, 0);
+  root.add(hallRoof);
+
+  // 4. Tall crooked bell/clock tower on right flank
+  const towerH = 6.8 * tallScale;
+  const tower = new THREE.Mesh(new THREE.BoxGeometry(1.9, towerH, 1.9), mats.manorWall);
+  tower.position.set(2.15, 0.5 + towerH * 0.5, 0.2);
+  tower.rotation.z = -0.035;
+  root.add(tower);
+
+  const spireH = 3.2;
+  const spire = new THREE.Mesh(new THREE.ConeGeometry(1.55, spireH, 4), mats.roofSlate);
+  spire.rotation.y = Math.PI / 4;
+  spire.position.set(2.22, 0.5 + towerH + spireH * 0.5, 0.2);
+  root.add(spire);
+
+  // 5. Crooked smoking chimney
+  const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.55, 2.1, 0.55), mats.stoneTrim);
+  chimney.position.set(-1.55, 0.5 + hallH + 1.4, -0.5);
+  chimney.rotation.z = 0.14;
+  root.add(chimney);
+
+  // 6. Glowing spooky windows on front (+Z) & side (-X) faces
+  const winGeo = new THREE.BoxGeometry(0.52, 0.82, 0.12);
+  const frontCoords: Array<[number, number]> = [
+    [-1.4, 2.1],
+    [-0.35, 2.1],
+    [-1.4, 3.8],
+    [-0.35, 3.8],
+    [2.15, 3.2],
+    [2.15, 5.4],
+  ];
+  for (const [wx, wy] of frontCoords) {
+    const w = new THREE.Mesh(winGeo, mats.windowGlow);
+    w.position.set(wx, wy, wx > 1.5 ? 1.16 : 1.72);
+    w.rotation.z = ((wx * 13) % 3) * 0.04;
+    root.add(w);
+    windows.push(w);
+  }
+
+  // Round attic clockface / eye window
+  const clockWin = new THREE.Mesh(new THREE.CircleGeometry(0.42, 12), mats.windowGlow);
+  clockWin.position.set(2.15, 0.5 + towerH - 0.65, 1.18);
+  root.add(clockWin);
+  windows.push(clockWin);
+
+  // 7. Spinning iron weathervane on top of spire
+  const vane = new THREE.Group();
+  vane.position.set(2.22, 0.5 + towerH + spireH + 0.4, 0.2);
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 0.9, 6), mats.ironTrim);
+  vane.add(mast);
+  const arrow = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.08, 0.05), mats.ironTrim);
+  arrow.position.y = 0.35;
+  vane.add(arrow);
+  root.add(vane);
+
+  return { root, windows, vane };
+}
+
+export function createBubblingCauldronGroup(mats: HorrorMaterialLibrary): CauldronRig {
+  const root = new THREE.Group();
+
+  // 1. Iron tripod legs
+  const legGeo = new THREE.CylinderGeometry(0.05, 0.04, 0.42, 6);
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2;
+    const leg = new THREE.Mesh(legGeo, mats.ironDark);
+    leg.position.set(Math.cos(a) * 0.32, 0.2, Math.sin(a) * 0.32);
+    leg.rotation.z = -Math.cos(a) * 0.28;
+    leg.rotation.x = Math.sin(a) * 0.28;
+    root.add(leg);
+  }
+
+  // 2. Pot belly & flared rim
+  const potGeo = new THREE.SphereGeometry(0.52, 12, 10);
+  potGeo.scale(1.05, 0.85, 1.05);
+  const pot = new THREE.Mesh(potGeo, mats.ironDark);
+  pot.position.y = 0.55;
+  root.add(pot);
+
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.065, 8, 16), mats.ironTrim);
+  rim.rotation.x = Math.PI / 2;
+  rim.position.y = 0.92;
+  root.add(rim);
+
+  // 3. Glowing bubbling brew disk
+  const brew = new THREE.Mesh(new THREE.CircleGeometry(0.4, 14), mats.cauldronBrew);
+  brew.rotation.x = -Math.PI / 2;
+  brew.position.y = 0.9;
+  root.add(brew);
+
+  // 4. Floating/popping toxic brew bubbles
+  const bubbles: THREE.Mesh[] = [];
+  const bubbleGeo = new THREE.SphereGeometry(0.11, 8, 8);
+  for (let i = 0; i < 3; i++) {
+    const b = new THREE.Mesh(bubbleGeo, mats.cauldronBrew);
+    b.position.set((i - 1) * 0.16, 1.0 + i * 0.18, ((i % 2) - 0.5) * 0.14);
+    root.add(b);
+    bubbles.push(b);
+  }
+
+  return { root, bubbles };
+}
+
 export function disposeObject3D(obj: THREE.Object3D): void {
   obj.traverse((child) => {
     if ((child as THREE.Mesh).isMesh) {

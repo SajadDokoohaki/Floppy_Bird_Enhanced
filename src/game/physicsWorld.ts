@@ -11,6 +11,7 @@ export const SUPER_BIRD_SMASH_RADIUS = 25;
 export const PIPE_WIDTH = 64;
 export const GROUND_HEIGHT = 84;
 export const PIPE_SPAWN_SPACING = 248;
+export const PIPE_LOOKAHEAD_MIN_X = 1900;
 export const WRAITH_RADIUS = 15;
 
 const PILLAR_OVERSHOOT = 160;
@@ -330,7 +331,11 @@ export class FloppyPhysicsWorld {
     this.prevBirdPos.y = by;
 
     this.clearObstacles();
-    this.spawnPipe(this.width + 140);
+    const firstPipeX = Math.max(bx + 360, Math.min(this.width * 0.78, 520));
+    const lookaheadLimit = Math.max(this.width + 1350, PIPE_LOOKAHEAD_MIN_X);
+    for (let sx = firstPipeX; sx <= lookaheadLimit; sx += PIPE_SPAWN_SPACING) {
+      this.spawnPipe(sx);
+    }
   }
 
   public resetToTitle(): void {
@@ -463,13 +468,15 @@ export class FloppyPhysicsWorld {
         Matter.World.remove(this.engine.world, removed.body);
       }
 
-      // Spawn next pipe if trailing pipe is inside threshold
-      const lastPipe = this.pipes[this.pipes.length - 1];
-      if (!lastPipe || lastPipe.topPipe.position.x <= this.width - PIPE_SPAWN_SPACING) {
+      // Keep a full horizon of upcoming obstacles queued ahead for panoramic & 1st-person visibility
+      const lookaheadLimit = Math.max(this.width + 1350, PIPE_LOOKAHEAD_MIN_X);
+      let lastPipe = this.pipes[this.pipes.length - 1];
+      while (!lastPipe || lastPipe.topPipe.position.x < lookaheadLimit) {
         const spawnX = lastPipe
-          ? Math.max(this.width + PIPE_WIDTH, lastPipe.topPipe.position.x + PIPE_SPAWN_SPACING)
-          : this.width + 120;
+          ? lastPipe.topPipe.position.x + PIPE_SPAWN_SPACING
+          : Math.max(this.getBirdStartX() + 360, Math.min(this.width * 0.78, 520));
         this.spawnPipe(spawnX);
+        lastPipe = this.pipes[this.pipes.length - 1];
       }
     }
 
