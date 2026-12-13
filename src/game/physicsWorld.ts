@@ -1,9 +1,10 @@
 import Matter from 'matter-js';
-import type {
-  ObstacleMotion,
-  ObstacleShatterEvent,
-  ObstacleStyle,
-  PhysicsConfig,
+import {
+  getLevelDifficulty,
+  type ObstacleMotion,
+  type ObstacleShatterEvent,
+  type ObstacleStyle,
+  type PhysicsConfig,
 } from './types';
 
 export const BIRD_RADIUS = 16;
@@ -80,6 +81,8 @@ export class FloppyPhysicsWorld {
   public hasHitGround = false;
   public isIdle = true;
   public godMode = false;
+  public score = 0;
+  private graceRemainingMs = 0;
   public prevBirdPos: { x: number; y: number };
   private simTimeMs = 0;
   private idleTimeMs = 0;
@@ -154,6 +157,7 @@ export class FloppyPhysicsWorld {
           const obstacle = this.pipes.find((p) => p.scoreSensor.id === otherBody.id);
           if (obstacle && !obstacle.scored && !this.isCrashed) {
             obstacle.scored = true;
+            this.score += 1;
             this.callbacks.onScore();
           }
           continue;
@@ -195,6 +199,9 @@ export class FloppyPhysicsWorld {
             }
             continue;
           }
+          if (this.graceRemainingMs > 0) {
+            continue;
+          }
 
           if (!this.isCrashed) {
             this.isCrashed = true;
@@ -209,6 +216,9 @@ export class FloppyPhysicsWorld {
         if (otherBody.label === 'hazard') {
           if (this.godMode && !this.isCrashed) {
             this.smashHazardByBodyId(otherBody.id);
+            continue;
+          }
+          if (this.graceRemainingMs > 0) {
             continue;
           }
 
@@ -256,6 +266,7 @@ export class FloppyPhysicsWorld {
 
     if (!obstacle.scored) {
       obstacle.scored = true;
+      this.score += 1;
       this.callbacks.onScore();
     }
   }
@@ -271,18 +282,33 @@ export class FloppyPhysicsWorld {
       y: removed.body.position.y,
       hazardKind: removed.kind,
     });
+    this.score += 1;
     this.callbacks.onScore();
   }
 
-  public setGodMode(enabled: boolean): void {
+  public setGodMode(enabled: boolean, grantGrace = false): void {
     this.godMode = enabled;
+    if (!enabled && grantGrace) {
+      this.graceRemainingMs = 650;
+    } else if (enabled) {
+      this.graceRemainingMs = 0;
+    }
+    const sensorMode = enabled || this.graceRemainingMs > 0;
     for (const obs of this.pipes) {
-      obs.topPipe.isSensor = enabled || obs.topBroken;
-      obs.bottomPipe.isSensor = enabled || obs.bottomBroken;
+      obs.topPipe.isSensor = sensorMode || obs.topBroken;
+      obs.bottomPipe.isSensor = sensorMode || obs.bottomBroken;
     }
     for (const h of this.hazards) {
-      h.body.isSensor = enabled;
+      h.body.isSensor = sensorMode;
     }
+  }
+
+  public getEffectivePipeSpeed(): number {
+    return getLevelDifficulty(this.score, this.config).effectiveSpeed;
+  }
+
+  public getCurrentLevel(): number {
+    return getLevelDifficulty(this.score, this.config).level;
   }
 
   public updateConfig(nextConfig: PhysicsConfig): void {
@@ -317,6 +343,8 @@ export class FloppyPhysicsWorld {
     this.isIdle = false;
     this.isCrashed = false;
     this.hasHitGround = false;
+    this.score = 0;
+    this.graceRemainingMs = 0;
     this.simTimeMs = 0;
     this.nextPipeId = 1;
     this.nextHazardId = 1;
@@ -342,6 +370,8 @@ export class FloppyPhysicsWorld {
     this.isIdle = true;
     this.isCrashed = false;
     this.hasHitGround = false;
+    this.score = 0;
+    this.graceRemainingMs = 0;
     this.simTimeMs = 0;
     this.idleTimeMs = 0;
     this.clearObstacles();
@@ -396,9 +426,23 @@ export class FloppyPhysicsWorld {
     const dtScale = fixedDeltaMs / (1000 / 60);
     this.simTimeMs += fixedDeltaMs;
     const tSec = this.simTimeMs * 0.001;
+    const diff = getLevelDifficulty(this.score, this.config);
+
+    if (this.graceRemainingMs > 0) {
+      this.graceRemainingMs = Math.max(0, this.graceRemainingMs - fixedDeltaMs);
+      if (this.graceRemainingMs === 0 && !this.godMode) {
+        for (const obs of this.pipes) {
+          obs.topPipe.isSensor = obs.topBroken;
+          obs.bottomPipe.isSensor = obs.bottomBroken;
+        }
+        for (const h of this.hazards) {
+          h.body.isSensor = false;
+        }
+      }
+    }
 
     if (scrollPipes && !this.isCrashed) {
-      const dx = -this.config.pipeSpeed * dtScale;
+      const dx = -diff.effectiveSpeed * dtScale;
       const playableHeight = this.height - GROUND_HEIGHT;
 
       for (const obstacle of this.pipes) {
@@ -415,7 +459,7 @@ export class FloppyPhysicsWorld {
               Math.sin(tSec * obstacle.bobSpeed + obstacle.phase) * obstacle.bobAmplitude;
           } else if (obstacle.motion === 'jaw_clamp') {
             const clampDelta = Math.sin(tSec * (obstacle.bobSpeed * 1.25) + obstacle.phase) * 18;
-            targetGap = Math.max(98, obstacle.baseGapHeight + clampDelta);
+            targetGap = Math.max(94, obstacle.baseGapHeight + clampDelta);
           }
         }
 
@@ -473,7 +517,7 @@ export class FloppyPhysicsWorld {
       let lastPipe = this.pipes[this.pipes.length - 1];
       while (!lastPipe || lastPipe.topPipe.position.x < lookaheadLimit) {
         const spawnX = lastPipe
-          ? lastPipe.topPipe.position.x + PIPE_SPAWN_SPACING
+          ? lastPipe.topPipe.position.x + diff.effectiveSpacing
           : Math.max(this.getBirdStartX() + 360, Math.min(this.width * 0.78, 520));
         this.spawnPipe(spawnX);
         lastPipe = this.pipes[this.pipes.length - 1];
@@ -541,7 +585,8 @@ export class FloppyPhysicsWorld {
 
   private spawnPipe(spawnX: number): void {
     const playableHeight = this.height - GROUND_HEIGHT;
-    const gap = Math.max(105, Math.min(this.config.pipeGap, playableHeight * 0.45));
+    const diff = getLevelDifficulty(this.score, this.config);
+    const gap = Math.max(96, Math.min(diff.effectiveGap, playableHeight * 0.45));
     const minMargin = 72;
     const minCenter = minMargin + gap / 2;
     const maxCenter = Math.max(minCenter + 20, playableHeight - minMargin - gap / 2);
@@ -550,13 +595,13 @@ export class FloppyPhysicsWorld {
     const pipeNumber = this.nextPipeId++;
     const style = OBSTACLE_STYLES[(pipeNumber - 1) % OBSTACLE_STYLES.length];
 
-    // Assign moving obstacle behavior starting from the 2nd gate when enabled
+    // Assign moving obstacle behavior scaling with current level when moving obstacles are active
     let motion: ObstacleMotion = 'static';
     if (this.config.movingObstacles && pipeNumber >= 2) {
       const roll = Math.random();
-      if (roll < 0.46) {
+      if (roll < diff.motionChance * 0.62) {
         motion = 'vertical_bob';
-      } else if (roll < 0.74) {
+      } else if (roll < diff.motionChance) {
         motion = 'jaw_clamp';
       }
     }
@@ -566,6 +611,7 @@ export class FloppyPhysicsWorld {
 
     const topLipY = baseGapCenterY - gap / 2;
     const bottomLipY = baseGapCenterY + gap / 2;
+    const sensorActive = this.godMode || this.graceRemainingMs > 0;
 
     const topPipe = Matter.Bodies.rectangle(
       spawnX,
@@ -575,7 +621,7 @@ export class FloppyPhysicsWorld {
       {
         label: 'pipe',
         isStatic: true,
-        isSensor: this.godMode,
+        isSensor: sensorActive,
         friction: 0,
       },
     );
@@ -588,7 +634,7 @@ export class FloppyPhysicsWorld {
       {
         label: 'pipe',
         isStatic: true,
-        isSensor: this.godMode,
+        isSensor: sensorActive,
         friction: 0,
       },
     );
@@ -627,18 +673,18 @@ export class FloppyPhysicsWorld {
       style,
       motion,
       phase: Math.random() * Math.PI * 2,
-      bobAmplitude: 30 + Math.random() * 22,
-      bobSpeed: 1.7 + Math.random() * 0.9,
+      bobAmplitude: (28 + Math.random() * 20) * Math.min(1.45, 1 + (diff.level - 1) * 0.07),
+      bobSpeed: (1.65 + Math.random() * 0.85) * diff.motionSpeedMult,
     });
 
-    // Spawn a roaming spectral bat/wraith between every 3rd gate when moving obstacles are active
-    if (this.config.movingObstacles && pipeNumber >= 2 && pipeNumber % 3 === 0) {
-      const hazardX = spawnX + PIPE_SPAWN_SPACING * 0.5;
-      const midY = playableHeight * (0.32 + Math.random() * 0.36);
+    // Spawn roaming spectral bats/wraiths more frequently on higher levels
+    if (this.config.movingObstacles && pipeNumber >= 2 && pipeNumber % diff.hazardEveryN === 0) {
+      const hazardX = spawnX + diff.effectiveSpacing * 0.5;
+      const midY = playableHeight * (0.3 + Math.random() * 0.4);
       const hazardBody = Matter.Bodies.circle(hazardX, midY, WRAITH_RADIUS, {
         label: 'hazard',
         isStatic: true,
-        isSensor: this.godMode,
+        isSensor: sensorActive,
       });
       Matter.World.add(this.engine.world, hazardBody);
       this.hazards.push({
@@ -647,8 +693,8 @@ export class FloppyPhysicsWorld {
         baseY: midY,
         prevX: hazardX,
         prevY: midY,
-        amplitude: Math.min(54, playableHeight * 0.14),
-        speed: 2.3 + Math.random() * 0.9,
+        amplitude: Math.min(64, playableHeight * 0.14 * diff.hazardAmplitudeScale),
+        speed: (2.2 + Math.random() * 0.9) * diff.hazardSpeedMult,
         phase: Math.random() * Math.PI * 2,
         kind: pipeNumber % 2 === 0 ? 'wraith' : 'bat',
       });

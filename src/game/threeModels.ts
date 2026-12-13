@@ -952,6 +952,177 @@ export function createBubblingCauldronGroup(mats: HorrorMaterialLibrary): Cauldr
   return { root, bubbles };
 }
 
+export interface WindmillRig {
+  root: THREE.Group;
+  sails: THREE.Group;
+}
+
+export interface ScarecrowRig {
+  root: THREE.Group;
+  arms: THREE.Group;
+  head: THREE.Group;
+}
+
+export function createHauntedWindmillGroup(mats: HorrorMaterialLibrary): WindmillRig {
+  const root = new THREE.Group();
+
+  // 1. Stone foundation plinth
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.35, 0.5, 8), mats.stoneTrim);
+  base.position.y = 0.25;
+  root.add(base);
+
+  // 2. Tapered octagonal dark stone tower
+  const tower = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 1.95, 6.2, 8), mats.manorWall);
+  tower.position.y = 3.6;
+  tower.castShadow = true;
+  root.add(tower);
+
+  // 3. Conical crooked slate roof + finial spike
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(1.75, 2.4, 8), mats.roofSlate);
+  roof.position.y = 7.85;
+  roof.rotation.z = 0.04;
+  root.add(roof);
+
+  // 4. Glowing doorway & tower lookout window
+  const door = new THREE.Mesh(new THREE.BoxGeometry(0.76, 1.35, 0.25), mats.windowGlow);
+  door.position.set(0, 1.15, 1.85);
+  root.add(door);
+
+  const windowPane = new THREE.Mesh(new THREE.CircleGeometry(0.38, 8), mats.windowGlow);
+  windowPane.position.set(0, 4.4, 1.56);
+  root.add(windowPane);
+
+  // 5. Rotating wooden & tattered-sail windmill rotor
+  const sails = new THREE.Group();
+  sails.position.set(0, 5.75, 1.62);
+  root.add(sails);
+
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.55, 8), mats.ironTrim);
+  hub.rotation.x = Math.PI / 2;
+  sails.add(hub);
+
+  const sparGeo = new THREE.BoxGeometry(0.14, 3.4, 0.12);
+  const latticeGeo = new THREE.BoxGeometry(0.74, 2.35, 0.05);
+  for (let i = 0; i < 4; i++) {
+    const blade = new THREE.Group();
+    blade.rotation.z = (i * Math.PI) / 2;
+
+    const spar = new THREE.Mesh(sparGeo, mats.woodWeathered);
+    spar.position.y = 1.7;
+    blade.add(spar);
+
+    const lattice = new THREE.Mesh(latticeGeo, mats.scarecrowCloak);
+    lattice.position.set(0.32, 2.0, -0.02);
+    blade.add(lattice);
+
+    sails.add(blade);
+  }
+
+  return { root, sails };
+}
+
+export function createScarecrowGroup(mats: HorrorMaterialLibrary): ScarecrowRig {
+  const root = new THREE.Group();
+
+  // 1. Weathered wooden upright post
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 2.35, 6), mats.woodWeathered);
+  post.position.y = 1.17;
+  root.add(post);
+
+  // 2. Tattered purple/brown rag coat cone
+  const cloak = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.45, 7), mats.scarecrowCloak);
+  cloak.position.y = 1.25;
+  root.add(cloak);
+
+  // 3. Articulated crossbar arms that sway humorously
+  const arms = new THREE.Group();
+  arms.position.y = 1.75;
+  root.add(arms);
+
+  const crossbar = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.75, 6), mats.woodWeathered);
+  crossbar.rotation.z = Math.PI / 2;
+  arms.add(crossbar);
+
+  for (const side of [-1, 1]) {
+    const cuff = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.36, 6), mats.scarecrowCloak);
+    cuff.rotation.z = side * (Math.PI / 2);
+    cuff.position.x = side * 0.72;
+    arms.add(cuff);
+  }
+
+  // 4. Carved Jack-o'-Lantern head & crooked witch hat
+  const head = new THREE.Group();
+  head.position.y = 2.24;
+  root.add(head);
+
+  const pumpkin = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), mats.pumpkinOrange);
+  pumpkin.scale.set(1.08, 0.9, 1.05);
+  head.add(pumpkin);
+
+  const glowFace = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.18, 0.12), mats.pumpkinGlow);
+  glowFace.position.set(0, -0.02, 0.27);
+  head.add(glowFace);
+
+  const hatBrim = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.5, 0.06, 10), mats.roofSlate);
+  hatBrim.position.y = 0.26;
+  hatBrim.rotation.z = 0.08;
+  head.add(hatBrim);
+
+  const hatCone = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.65, 8), mats.roofSlate);
+  hatCone.position.set(-0.04, 0.58, 0);
+  hatCone.rotation.z = 0.18;
+  head.add(hatCone);
+
+  return { root, arms, head };
+}
+
+export function createCemeteryGateArchGroup(
+  mats: HorrorMaterialLibrary,
+  spanZ: number,
+  archHeight: number,
+): THREE.Group {
+  const root = new THREE.Group();
+  const halfZ = spanZ * 0.5;
+
+  // Flanking stone gate pillars with iron finials & glowing side torches
+  const pillarGeo = new THREE.BoxGeometry(0.85, archHeight, 0.85);
+  const capGeo = new THREE.ConeGeometry(0.68, 0.95, 4);
+  const torchGeo = new THREE.OctahedronGeometry(0.2, 0);
+
+  for (const side of [-1, 1]) {
+    const pz = side * halfZ;
+    const pillar = new THREE.Mesh(pillarGeo, mats.stoneTrim);
+    pillar.position.set(0, archHeight * 0.5, pz);
+    pillar.castShadow = true;
+    root.add(pillar);
+
+    const cap = new THREE.Mesh(capGeo, mats.roofSlate);
+    cap.rotation.y = Math.PI / 4;
+    cap.position.set(0, archHeight + 0.45, pz);
+    root.add(cap);
+
+    const torch = new THREE.Mesh(torchGeo, mats.lanternFlame);
+    torch.position.set(-0.48, Math.min(3.1, archHeight * 0.65), pz);
+    root.add(torch);
+  }
+
+  // Wrought-iron gothic overhead archway connecting both pillars
+  const archSpan = new THREE.Mesh(
+    new THREE.TorusGeometry(halfZ, 0.11, 8, 18, Math.PI),
+    mats.ironDark,
+  );
+  archSpan.rotation.y = Math.PI / 2;
+  archSpan.position.set(0, archHeight - 0.1, 0);
+  root.add(archSpan);
+
+  // Center iron crest emblem at top of arch
+  const crest = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), mats.ironTrim);
+  crest.position.set(0, archHeight + halfZ, 0);
+  root.add(crest);
+
+  return root;
+}
+
 export function disposeObject3D(obj: THREE.Object3D): void {
   obj.traverse((child) => {
     if ((child as THREE.Mesh).isMesh) {

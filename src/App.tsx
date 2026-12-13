@@ -17,7 +17,10 @@ import { FloppyPhysicsWorld } from './game/physicsWorld';
 import { arcadeAudio } from './game/sound';
 import { FloppyThreeScene } from './game/threeScene';
 import {
+  getLevelDifficulty,
   getMedalForScore,
+  GOD_MODE_DURATION_SEC,
+  GOD_MODE_INTERVAL_STEPS,
   PHYSICS_PRESETS,
   type CameraMode,
   type GameState,
@@ -31,7 +34,6 @@ import {
 const BEST_SCORE_STORAGE_KEY = 'floppy_bird_best_score_v1';
 const MUTE_STORAGE_KEY = 'floppy_bird_muted_v1';
 const CAMERA_MODE_STORAGE_KEY = 'floppy_bird_camera_mode_v1';
-const GOD_MODE_STORAGE_KEY = 'floppy_bird_god_mode_v1';
 
 export default function App() {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -76,13 +78,20 @@ export default function App() {
       return 'third-person';
     }
   });
-  const [godMode, setGodMode] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem(GOD_MODE_STORAGE_KEY) === 'true';
-    } catch {
-      return false;
-    }
-  });
+  const [manualGodMode, setManualGodMode] = useState(false);
+  const manualGodModeRef = useRef(false);
+  const [autoGodSeconds, setAutoGodSeconds] = useState(0);
+  const autoGodTimerRef = useRef(0);
+  const lastAutoMilestoneRef = useRef(0);
+  const [levelBanner, setLevelBanner] = useState<{
+    level: number;
+    title: string;
+    subtitle: string;
+  } | null>(null);
+  const levelBannerTimerRef = useRef<number | null>(null);
+
+  const effectiveGodMode = manualGodMode || autoGodSeconds > 0;
+
   const [showHitboxes, setShowHitboxes] = useState(false);
 
   const [sideTab, setSideTab] = useState<'physics' | 'react-native'>('physics');
@@ -91,8 +100,9 @@ export default function App() {
 
   // Mutable animation state inside render loop
   const themeRef = useRef(theme);
+  const physicsConfigRef = useRef(physicsConfig);
   const cameraModeRef = useRef(cameraMode);
-  const godModeRef = useRef(godMode);
+  const godModeRef = useRef(effectiveGodMode);
   const showHitboxesRef = useRef(showHitboxes);
   const particlesRef = useRef<Particle[]>([]);
   const scrollOffsetRef = useRef(0);
@@ -118,6 +128,10 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
+    physicsConfigRef.current = physicsConfig;
+  }, [physicsConfig]);
+
+  useEffect(() => {
     cameraModeRef.current = cameraMode;
     try {
       localStorage.setItem(CAMERA_MODE_STORAGE_KEY, cameraMode);
@@ -127,14 +141,13 @@ export default function App() {
   }, [cameraMode]);
 
   useEffect(() => {
-    godModeRef.current = godMode;
-    worldRef.current?.setGodMode(godMode);
-    try {
-      localStorage.setItem(GOD_MODE_STORAGE_KEY, String(godMode));
-    } catch {
-      // Ignore storage errors
-    }
-  }, [godMode]);
+    manualGodModeRef.current = manualGodMode;
+  }, [manualGodMode]);
+
+  useEffect(() => {
+    godModeRef.current = effectiveGodMode;
+    worldRef.current?.setGodMode(effectiveGodMode);
+  }, [effectiveGodMode]);
 
   useEffect(() => {
     showHitboxesRef.current = showHitboxes;
@@ -193,11 +206,42 @@ export default function App() {
     }
   }, []);
 
+  const showLevelBanner = useCallback((level: number, title: string, subtitle: string) => {
+    if (levelBannerTimerRef.current !== null) {
+      window.clearTimeout(levelBannerTimerRef.current);
+    }
+    setLevelBanner({ level, title, subtitle });
+    levelBannerTimerRef.current = window.setTimeout(() => {
+      setLevelBanner(null);
+      levelBannerTimerRef.current = null;
+    }, 2800);
+  }, []);
+
   const handleScoreIncrement = useCallback(() => {
     const next = scoreRef.current + 1;
     scoreRef.current = next;
     setScore(next);
-    arcadeAudio.playScore(godModeRef.current);
+
+    const nextMilestone =
+      Math.floor(next / GOD_MODE_INTERVAL_STEPS) * GOD_MODE_INTERVAL_STEPS;
+    if (next >= GOD_MODE_INTERVAL_STEPS && nextMilestone > lastAutoMilestoneRef.current) {
+      lastAutoMilestoneRef.current = nextMilestone;
+      autoGodTimerRef.current = GOD_MODE_DURATION_SEC;
+      setAutoGodSeconds(GOD_MODE_DURATION_SEC);
+      godModeRef.current = true;
+      worldRef.current?.setGodMode(true);
+      arcadeAudio.playPowerUp();
+      flashAlphaRef.current = Math.max(flashAlphaRef.current, 0.42);
+      shakeTimerRef.current = Math.max(shakeTimerRef.current, 8);
+      const diff = getLevelDifficulty(next, physicsConfigRef.current);
+      showLevelBanner(
+        diff.level,
+        diff.title,
+        `Super-Bird God Mode · ${GOD_MODE_DURATION_SEC}s`,
+      );
+    } else {
+      arcadeAudio.playScore(godModeRef.current);
+    }
 
     if (next > bestScoreRef.current) {
       bestScoreRef.current = next;
@@ -208,7 +252,7 @@ export default function App() {
         // Ignore storage errors
       }
     }
-  }, []);
+  }, [showLevelBanner]);
 
   const handleCrash = useCallback(
     (hitGround: boolean) => {
@@ -216,6 +260,9 @@ export default function App() {
       const now = performance.now();
       gameStateRef.current = 'GAME_OVER';
       setGameState('GAME_OVER');
+      autoGodTimerRef.current = 0;
+      setAutoGodSeconds(0);
+      setLevelBanner(null);
       crashTimestampRef.current = now;
       flashAlphaRef.current = 0.7;
       shakeTimerRef.current = 18;
@@ -382,12 +429,30 @@ export default function App() {
             scrollOffsetRef.current += world.config.pipeSpeed * 0.55;
           } else if (currentState === 'PLAYING') {
             world.step(FIXED_STEP, true);
-            scrollOffsetRef.current += world.config.pipeSpeed;
+            scrollOffsetRef.current += world.getEffectivePipeSpeed();
           } else if (currentState === 'GAME_OVER') {
             world.step(FIXED_STEP, false);
           }
 
           accumulator -= FIXED_STEP;
+        }
+
+        // Countdown automatic 15-second God Mode earned every 10 steps
+        if (currentState === 'PLAYING' && autoGodTimerRef.current > 0) {
+          const prevCeil = Math.ceil(autoGodTimerRef.current);
+          autoGodTimerRef.current = Math.max(0, autoGodTimerRef.current - dtSec);
+          const nextCeil = Math.ceil(autoGodTimerRef.current);
+          if (nextCeil !== prevCeil) {
+            setAutoGodSeconds(nextCeil);
+            if (nextCeil > 0 && nextCeil <= 3 && !manualGodModeRef.current) {
+              arcadeAudio.playGodTick();
+            }
+            if (nextCeil === 0 && !manualGodModeRef.current) {
+              godModeRef.current = false;
+              world.setGodMode(false, true);
+              arcadeAudio.playPowerDown();
+            }
+          }
         }
 
         // Smooth native-rate updates for visual FX, particles, and camera shake
@@ -452,6 +517,7 @@ export default function App() {
         cameraMode: cameraModeRef.current,
         showHitboxes: showHitboxesRef.current,
         godMode: godModeRef.current,
+        level: world.getCurrentLevel(),
         scrollOffset: interpScrollOffset,
         interpAlpha,
         elapsedMs: now,
@@ -489,6 +555,9 @@ export default function App() {
       disposed = true;
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
+      if (levelBannerTimerRef.current !== null) {
+        window.clearTimeout(levelBannerTimerRef.current);
+      }
       resizeObserver.disconnect();
       threeScene.dispose();
       threeSceneRef.current = null;
@@ -509,6 +578,12 @@ export default function App() {
     if (!world) return;
     scoreRef.current = 0;
     setScore(0);
+    lastAutoMilestoneRef.current = 0;
+    autoGodTimerRef.current = 0;
+    setAutoGodSeconds(0);
+    setLevelBanner(null);
+    godModeRef.current = manualGodModeRef.current;
+    world.setGodMode(manualGodModeRef.current);
     particlesRef.current = [];
     flashAlphaRef.current = 0;
     shakeTimerRef.current = 0;
@@ -555,16 +630,23 @@ export default function App() {
   }, [mobileSheetOpen, spawnFeatherBurst, startNewRun]);
 
   const handleToggleGodMode = useCallback(() => {
-    setGodMode((prev) => {
-      const next = !prev;
-      if (next) {
-        arcadeAudio.playPowerUp();
-        flashAlphaRef.current = Math.max(flashAlphaRef.current, 0.35);
-      } else {
-        arcadeAudio.playPowerDown();
-      }
-      return next;
-    });
+    const currentlyActive = manualGodModeRef.current || autoGodTimerRef.current > 0;
+    if (currentlyActive) {
+      manualGodModeRef.current = false;
+      setManualGodMode(false);
+      autoGodTimerRef.current = 0;
+      setAutoGodSeconds(0);
+      godModeRef.current = false;
+      worldRef.current?.setGodMode(false, gameStateRef.current === 'PLAYING');
+      arcadeAudio.playPowerDown();
+    } else {
+      manualGodModeRef.current = true;
+      setManualGodMode(true);
+      godModeRef.current = true;
+      worldRef.current?.setGodMode(true);
+      arcadeAudio.playPowerUp();
+      flashAlphaRef.current = Math.max(flashAlphaRef.current, 0.35);
+    }
   }, []);
 
   // Keyboard controls (Space / ArrowUp / W to flap, V for camera, G for God Mode, P / Esc to pause)
@@ -619,6 +701,12 @@ export default function App() {
     worldRef.current?.resetToTitle();
     scoreRef.current = 0;
     setScore(0);
+    lastAutoMilestoneRef.current = 0;
+    autoGodTimerRef.current = 0;
+    setAutoGodSeconds(0);
+    setLevelBanner(null);
+    godModeRef.current = manualGodModeRef.current;
+    worldRef.current?.setGodMode(manualGodModeRef.current);
     particlesRef.current = [];
     gameStateRef.current = 'TITLE_MENU';
     setGameState('TITLE_MENU');
@@ -640,6 +728,7 @@ export default function App() {
 
   const medal = getMedalForScore(score);
   const bestMedal = getMedalForScore(bestScore);
+  const levelInfo = getLevelDifficulty(score, physicsConfig);
 
   return (
     <div className="h-[100dvh] w-full flex flex-col lg:flex-row bg-zinc-950 text-zinc-100 overflow-hidden">
@@ -660,23 +749,41 @@ export default function App() {
             className="absolute top-0 left-0 right-0 z-20 flex items-start justify-between px-4 pt-3 sm:px-6 sm:pt-4 pointer-events-none"
             style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}
           >
-            {/* Left: Quiet Title & Best Score */}
+            {/* Left: Quiet Title, Best Score & Current Level */}
             <div className="flex flex-col pointer-events-auto">
               <span className="font-display text-lg sm:text-xl font-bold tracking-wide text-zinc-100 drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)]">
                 Floppy Bird 3D
               </span>
               <span className="text-xs font-medium text-zinc-300 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] tabular-nums">
                 Best {bestScore}
+                {gameState !== 'TITLE_MENU' && (
+                  <>
+                    {' '}
+                    · Lv {levelInfo.level} ({levelInfo.speedMultiplier.toFixed(1)}×)
+                  </>
+                )}
               </span>
             </div>
 
-            {/* Center: Live Arcade Score (pinned cleanly below top buttons on mobile, centered on sm+) */}
+            {/* Center: Live Arcade Score & Level-Up God Mode Banner */}
             {gameState !== 'TITLE_MENU' && (
               <div
-                className="absolute left-1/2 -translate-x-1/2 top-16 sm:top-4 font-display text-5xl sm:text-6xl font-bold text-zinc-100 tabular-nums leading-none drop-shadow-[0_4px_10px_rgba(0,0,0,0.95)] select-none pointer-events-none"
+                className="absolute left-1/2 -translate-x-1/2 top-16 sm:top-4 flex flex-col items-center select-none pointer-events-none"
                 aria-live="polite"
               >
-                {score}
+                <div className="font-display text-5xl sm:text-6xl font-bold text-zinc-100 tabular-nums leading-none drop-shadow-[0_4px_10px_rgba(0,0,0,0.95)]">
+                  {score}
+                </div>
+                {levelBanner && (
+                  <div className="mt-2 px-3.5 py-1.5 rounded-xl bg-amber-500 border border-amber-200 text-zinc-950 shadow-lg text-center">
+                    <div className="font-display text-xs sm:text-sm font-bold tracking-wide uppercase">
+                      Level {levelBanner.level} · {levelBanner.title}
+                    </div>
+                    <div className="text-[11px] font-semibold">
+                      {levelBanner.subtitle}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -704,16 +811,26 @@ export default function App() {
                 type="button"
                 onClick={handleToggleGodMode}
                 className={`min-h-[44px] min-w-[44px] px-2.5 sm:px-3 rounded-xl border shadow-sm flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  godMode
-                    ? 'bg-amber-500 hover:bg-amber-400 text-zinc-950 border-amber-300 font-bold'
+                  effectiveGodMode
+                    ? autoGodSeconds > 0 && autoGodSeconds <= 3 && !manualGodMode
+                      ? 'bg-red-600 hover:bg-red-500 text-white border-amber-300 font-bold'
+                      : 'bg-amber-500 hover:bg-amber-400 text-zinc-950 border-amber-300 font-bold'
                     : 'bg-zinc-900/90 hover:bg-zinc-800 text-zinc-100 border-zinc-700'
                 }`}
-                aria-label={godMode ? 'Disable Super-Bird God Mode' : 'Enable Super-Bird God Mode'}
-                aria-pressed={godMode}
-                title="Toggle Super-Bird God Mode (G)"
+                aria-label={
+                  effectiveGodMode
+                    ? 'Disable Super-Bird God Mode'
+                    : 'Enable Super-Bird God Mode'
+                }
+                aria-pressed={effectiveGodMode}
+                title="Auto-activates 15s every 10 steps (Press G to toggle)"
               >
                 <Zap className="w-4 h-4 shrink-0 fill-current" />
-                <span className="hidden sm:inline">God Mode</span>
+                {autoGodSeconds > 0 && !manualGodMode ? (
+                  <span className="tabular-nums">{autoGodSeconds}s</span>
+                ) : (
+                  <span className="hidden sm:inline">God Mode</span>
+                )}
               </button>
 
               <button
@@ -944,7 +1061,7 @@ export default function App() {
               activePreset={activePreset}
               theme={theme}
               cameraMode={cameraMode}
-              godMode={godMode}
+              godMode={effectiveGodMode}
               showHitboxes={showHitboxes}
               onSelectPreset={handleSelectPreset}
               onChangeConfig={handleCustomConfig}
@@ -1023,7 +1140,7 @@ export default function App() {
                   activePreset={activePreset}
                   theme={theme}
                   cameraMode={cameraMode}
-                  godMode={godMode}
+                  godMode={effectiveGodMode}
                   showHitboxes={showHitboxes}
                   onSelectPreset={handleSelectPreset}
                   onChangeConfig={handleCustomConfig}

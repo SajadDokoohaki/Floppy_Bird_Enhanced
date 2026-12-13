@@ -235,7 +235,7 @@ export const PhysicsControls = memo(function PhysicsControls({
         <div>
           <div className="text-xs font-semibold text-zinc-200">God Mode (G)</div>
           <div className="text-xs text-zinc-400">
-            Super-bird smashes obstacles and keeps flying
+            Auto-activates for 15s every 10 steps, or toggle anytime
           </div>
         </div>
         <button

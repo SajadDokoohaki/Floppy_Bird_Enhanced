@@ -33,6 +33,10 @@ export interface HorrorMaterialLibrary {
   windowGlow: THREE.MeshStandardMaterial;
   cauldronBrew: THREE.MeshStandardMaterial;
   horizonRidge: THREE.MeshStandardMaterial;
+  woodWeathered: THREE.MeshStandardMaterial;
+  scarecrowCloak: THREE.MeshStandardMaterial;
+  wispCore: THREE.MeshBasicMaterial;
+  cloudSilhouette: THREE.MeshBasicMaterial;
   mistTexture: THREE.CanvasTexture;
   contactShadowTexture: THREE.CanvasTexture;
   groundMap: THREE.CanvasTexture;
@@ -475,6 +479,29 @@ export function createHorrorMaterialLibrary(
     metalness: 0.04,
   });
 
+  const woodWeathered = new THREE.MeshStandardMaterial({
+    color: 0x3b281c,
+    roughness: 0.88,
+    metalness: 0.05,
+  });
+
+  const scarecrowCloak = new THREE.MeshStandardMaterial({
+    color: 0x3f2e4d,
+    roughness: 0.92,
+    metalness: 0.04,
+  });
+
+  const wispCore = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+  });
+
+  const cloudSilhouette = new THREE.MeshBasicMaterial({
+    color: 0x1e293b,
+    transparent: true,
+    opacity: 0.36,
+    depthWrite: false,
+  });
+
   const allMaterials = [
     ironDark,
     ironTrim,
@@ -508,6 +535,10 @@ export function createHorrorMaterialLibrary(
     windowGlow,
     cauldronBrew,
     horizonRidge,
+    woodWeathered,
+    scarecrowCloak,
+    wispCore,
+    cloudSilhouette,
   ];
 
   const allTextures = [
@@ -553,6 +584,10 @@ export function createHorrorMaterialLibrary(
     windowGlow,
     cauldronBrew,
     horizonRidge,
+    woodWeathered,
+    scarecrowCloak,
+    wispCore,
+    cloudSilhouette,
     mistTexture,
     contactShadowTexture,
     groundMap,

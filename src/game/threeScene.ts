@@ -10,11 +10,14 @@ import {
 } from './physicsWorld';
 import {
   createBubblingCauldronGroup,
+  createCemeteryGateArchGroup,
   createCryptMausoleumGroup,
   createHauntedManorGroup,
+  createHauntedWindmillGroup,
   createHazardRig,
   createPillarPairRig,
   createRavenRig,
+  createScarecrowGroup,
   disposeObject3D,
   type BirdCrashMode,
   type CauldronRig,
@@ -22,6 +25,8 @@ import {
   type HazardRig,
   type PillarPairRig,
   type RavenRig,
+  type ScarecrowRig,
+  type WindmillRig,
 } from './threeModels';
 import { createHorrorMaterialLibrary, type HorrorMaterialLibrary } from './threeTextures';
 import type { CameraMode, ObstacleStyle, Particle, SkyTheme } from './types';
@@ -83,6 +88,7 @@ export interface ThreeRenderState {
   cameraMode: CameraMode;
   showHitboxes: boolean;
   godMode: boolean;
+  level: number;
   scrollOffset: number;
   interpAlpha: number;
   elapsedMs: number;
@@ -175,12 +181,15 @@ export class FloppyThreeScene {
   private pillarRigs = new Map<number, PillarPairRig>();
   private hazardRigs = new Map<number, HazardRig>();
 
-  // Built Gothic Structures (Mausoleums, Crooked Haunted Manors, Bubbling Cauldrons)
+  // Built Gothic Structures (Mausoleums, Haunted Manors, Windmills, Cauldrons, Scarecrows, Gate Arches)
   private mausoleums: Array<{ root: THREE.Group; baseX: number; baseZ: number; rightSide: boolean }> = [];
   private manors: Array<{ rig: HauntedManorRig; baseX: number; baseZ: number; phase: number }> = [];
+  private windmills: Array<{ rig: WindmillRig; baseX: number; baseZ: number; phase: number }> = [];
   private cauldrons: Array<{ rig: CauldronRig; baseX: number; baseZ: number; phase: number }> = [];
+  private scarecrows: Array<{ rig: ScarecrowRig; baseX: number; baseZ: number; phase: number; rightSide: boolean }> = [];
+  private gateArches: Array<{ root: THREE.Group; baseX: number; baseZ: number; streetArch: boolean }> = [];
 
-  // Instanced cemetery architecture, fences, funny horror flourishes & sky bats
+  // Instanced cemetery architecture, fences, funny horror flourishes, wisps, clouds & sky bats
   private tombstoneInstanced: THREE.InstancedMesh;
   private tombstoneRightInstanced: THREE.InstancedMesh;
   private crossInstanced: THREE.InstancedMesh;
@@ -209,6 +218,8 @@ export class FloppyThreeScene {
   private handArmInstanced: THREE.InstancedMesh;
   private handPalmInstanced: THREE.InstancedMesh;
   private skyBatInstanced: THREE.InstancedMesh;
+  private wispInstanced: THREE.InstancedMesh;
+  private cloudInstanced: THREE.InstancedMesh;
 
   private ghostActors: Array<{
     root: THREE.Group;
@@ -470,6 +481,56 @@ export class FloppyThreeScene {
       this.cauldrons.push({ rig, baseX, baseZ, phase: i * 1.1 });
     }
 
+    // Built Architecture 4: Haunted Spinning Windmills along mid-ground ridge
+    for (let i = 0; i < 3; i++) {
+      const rig = createHauntedWindmillGroup(this.mats);
+      const baseX = -18 + i * 46;
+      const baseZ = -14.2 - (i % 2) * 2.2;
+      rig.root.position.set(baseX, 0, baseZ);
+      rig.root.rotation.y = (i % 2 === 0 ? 1 : -1) * 0.22;
+      this.scene.add(rig.root);
+      this.windmills.push({ rig, baseX, baseZ, phase: i * 2.1 });
+    }
+
+    // Built Architecture 5: Swaying Jack-o'-Lantern Scarecrows along cemetery edge
+    for (let i = 0; i < 6; i++) {
+      const rig = createScarecrowGroup(this.mats);
+      const baseX = -32 + i * 23.5;
+      const baseZ = -4.15;
+      rig.root.position.set(baseX, 0, baseZ);
+      this.scene.add(rig.root);
+      this.scarecrows.push({ rig, baseX, baseZ, phase: i * 1.3, rightSide: false });
+    }
+    for (let i = 0; i < 4; i++) {
+      const rig = createScarecrowGroup(this.mats);
+      rig.root.rotation.y = Math.PI;
+      const baseX = -20 + i * 35;
+      const baseZ = 4.15;
+      rig.root.position.set(baseX, 0, baseZ);
+      rig.root.visible = false;
+      this.scene.add(rig.root);
+      this.scarecrows.push({ rig, baseX, baseZ, phase: i * 1.7, rightSide: true });
+    }
+
+    // Built Architecture 6: Gothic Courtyard Gateways & 1P Overhead Street Arches
+    for (let i = 0; i < 3; i++) {
+      const root = createCemeteryGateArchGroup(this.mats, 3.6, 4.4);
+      root.rotation.y = Math.PI / 2;
+      const baseX = -24 + i * 46;
+      const baseZ = -6.0;
+      root.position.set(baseX, 0, baseZ);
+      this.scene.add(root);
+      this.gateArches.push({ root, baseX, baseZ, streetArch: false });
+    }
+    for (let i = 0; i < 3; i++) {
+      const root = createCemeteryGateArchGroup(this.mats, 7.2, 13.5);
+      const baseX = -10 + i * 46;
+      root.position.set(baseX, 0, 0);
+      root.visible = false;
+      this.scene.add(root);
+      this.gateArches.push({ root, baseX, baseZ: 0, streetArch: true });
+    }
+
     // Distant Jagged Mountain / Cathedral Horizon Ridge (no empty void)
     const ridgeGeo = new THREE.ConeGeometry(7.2, 16, 5);
     ridgeGeo.translate(0, 8, 0);
@@ -696,6 +757,24 @@ export class FloppyThreeScene {
     this.skyBatInstanced = new THREE.InstancedMesh(skyBatGeo, this.mats.ravenWing, 18);
     this.skyBatInstanced.frustumCulled = false;
     this.scene.add(this.skyBatInstanced);
+
+    // Funny Horror Flourish 4b: Floating Spectral Will-o'-the-Wisps & Drifting Night Clouds
+    const wispGeo = new THREE.SphereGeometry(0.16, 8, 8);
+    this.wispInstanced = new THREE.InstancedMesh(wispGeo, this.mats.wispCore, 28);
+    this.wispInstanced.frustumCulled = false;
+    this.scene.add(this.wispInstanced);
+
+    const cloudPart1 = new THREE.SphereGeometry(2.6, 8, 6);
+    cloudPart1.scale(2.4, 0.55, 0.7);
+    const cloudPart2 = new THREE.SphereGeometry(1.9, 8, 6);
+    cloudPart2.scale(2.0, 0.5, 0.7);
+    cloudPart2.translate(2.5, 0.35, 0);
+    const cloudGeo = mergeGeometries([cloudPart1, cloudPart2]) ?? cloudPart1;
+    cloudPart1.dispose();
+    cloudPart2.dispose();
+    this.cloudInstanced = new THREE.InstancedMesh(cloudGeo, this.mats.cloudSilhouette, 14);
+    this.cloudInstanced.frustumCulled = false;
+    this.scene.add(this.cloudInstanced);
 
     // Funny Horror Flourish 5: Bobbing Goofy-Eyed Cemetery Sheet Ghosts
     const ghostBodyGeo = new THREE.ConeGeometry(0.44, 1.15, 10);
@@ -1082,6 +1161,41 @@ export class FloppyThreeScene {
       }
     }
 
+    // Spinning Haunted Windmills
+    for (let i = 0; i < this.windmills.length; i++) {
+      const wm = this.windmills[i];
+      wm.rig.root.position.set(wrapWorldX(wm.baseX, scrollWorld * 0.52), 0, wm.baseZ);
+      wm.rig.sails.rotation.z =
+        elapsedSec * (state.godMode ? 3.2 : 0.75 + Math.min(state.level, 6) * 0.18) + wm.phase;
+    }
+
+    // Swaying Jack-o'-Lantern Scarecrows
+    for (let i = 0; i < this.scarecrows.length; i++) {
+      const sc = this.scarecrows[i];
+      if (sc.rightSide) {
+        sc.rig.root.visible = showRightCorridor;
+        if (!showRightCorridor) continue;
+      }
+      sc.rig.root.position.set(wrapWorldX(sc.baseX, scrollWorld * 0.88), 0, sc.baseZ);
+      const cheerSpeed = state.godMode ? 9.5 : 3.2;
+      sc.rig.arms.rotation.z = Math.sin(elapsedSec * cheerSpeed + sc.phase) * 0.28;
+      sc.rig.head.rotation.z = Math.cos(elapsedSec * (cheerSpeed * 0.7) + sc.phase) * 0.16;
+    }
+
+    // Gothic Courtyard Gateways & 1P Overhead Street Arches
+    for (let i = 0; i < this.gateArches.length; i++) {
+      const ga = this.gateArches[i];
+      if (ga.streetArch) {
+        ga.root.visible = showRightCorridor;
+        if (!showRightCorridor) continue;
+      }
+      ga.root.position.set(
+        wrapWorldX(ga.baseX, scrollWorld * (ga.streetArch ? 1.0 : 0.72)),
+        0,
+        ga.baseZ,
+      );
+    }
+
     // Distant Jagged Mountain / Cathedral Horizon Ridge
     for (let i = 0; i < this.ridgeSeeds.length; i++) {
       const s = this.ridgeSeeds[i];
@@ -1270,6 +1384,45 @@ export class FloppyThreeScene {
       this.skyBatInstanced.setMatrixAt(i, _dummy.matrix);
     }
     this.skyBatInstanced.instanceMatrix.needsUpdate = true;
+
+    // Floating Spectral Will-o'-the-Wisps drifting across cemetery & shifting hue with level/God Mode
+    const wispPalette = state.godMode
+      ? [0xfbbf24, 0xfef08a, 0xf97316]
+      : state.level >= 4
+        ? [0xf87171, 0xfb7185, 0xf59e0b]
+        : state.level >= 2
+          ? [0x34d399, 0xa7f3d0, 0x38bdf8]
+          : [0x6ee7b7, 0x93c5fd, 0xcbd5e1];
+    for (let i = 0; i < 28; i++) {
+      const wx = wrapWorldX(-40 + i * 5.0, scrollWorld * (0.48 + (i % 3) * 0.14));
+      const wy = 1.2 + ((i * 3) % 5) * 1.15 + Math.sin(elapsedSec * 2.1 + i * 0.9) * 0.65;
+      const wz = -3.8 - (i % 6) * 2.1 + Math.cos(elapsedSec * 1.3 + i) * 0.5;
+      const pulse = 0.65 + Math.sin(elapsedSec * 5.2 + i * 1.4) * 0.35;
+      _dummy.position.set(wx, wy, wz);
+      _dummy.rotation.set(0, 0, 0);
+      _dummy.scale.setScalar(pulse);
+      _dummy.updateMatrix();
+      this.wispInstanced.setMatrixAt(i, _dummy.matrix);
+      _targetColor.setHex(wispPalette[i % wispPalette.length]);
+      this.wispInstanced.setColorAt(i, _targetColor);
+    }
+    this.wispInstanced.instanceMatrix.needsUpdate = true;
+    if (this.wispInstanced.instanceColor) {
+      this.wispInstanced.instanceColor.needsUpdate = true;
+    }
+
+    // Drifting Moonlit Night Clouds behind the Haunted Towers
+    for (let i = 0; i < 14; i++) {
+      const cx = wrapWorldX(-42 + i * 10.2, scrollWorld * 0.12 + elapsedSec * 0.55);
+      const cy = playableWorldH * 0.72 + (i % 4) * 2.4 + Math.sin(elapsedSec * 0.4 + i) * 0.4;
+      const cz = -36 - (i % 3) * 4.5;
+      _dummy.position.set(cx, cy, cz);
+      _dummy.rotation.set(0, 0, 0);
+      _dummy.scale.setScalar(1 + (i % 3) * 0.35);
+      _dummy.updateMatrix();
+      this.cloudInstanced.setMatrixAt(i, _dummy.matrix);
+    }
+    this.cloudInstanced.instanceMatrix.needsUpdate = true;
 
     // Cute-creepy bobbing cemetery sheet ghosts
     for (let i = 0; i < this.ghostActors.length; i++) {

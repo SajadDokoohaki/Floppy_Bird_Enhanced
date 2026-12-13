@@ -109,3 +109,64 @@ export function getMedalForScore(score: number): {
   }
   return { label: 'Marked', tier: 'none', colorClass: 'text-zinc-400' };
 }
+
+export const GOD_MODE_INTERVAL_STEPS = 10;
+export const GOD_MODE_DURATION_SEC = 15;
+
+export interface LevelDifficulty {
+  level: number;
+  title: string;
+  speedMultiplier: number;
+  effectiveSpeed: number;
+  effectiveGap: number;
+  effectiveSpacing: number;
+  motionChance: number;
+  motionSpeedMult: number;
+  hazardEveryN: number;
+  hazardSpeedMult: number;
+  hazardAmplitudeScale: number;
+}
+
+const LEVEL_TITLES = [
+  'Crypt Gate',
+  'Bone Alley',
+  'Wraith Hollow',
+  'Blood Spires',
+  'Phantom Gauntlet',
+  'Nightmare Abyss',
+] as const;
+
+export function getLevelDifficulty(
+  score: number,
+  baseConfig: PhysicsConfig,
+): LevelDifficulty {
+  const safeScore = Math.max(0, score);
+  const level = Math.floor(safeScore / GOD_MODE_INTERVAL_STEPS) + 1;
+  const tier = Math.min(level - 1, 10);
+
+  const speedMultiplier = 1 + tier * 0.095;
+  const effectiveSpeed = Math.min(6.4, baseConfig.pipeSpeed * speedMultiplier);
+  const effectiveGap = Math.max(96, baseConfig.pipeGap - tier * 4.5);
+  const effectiveSpacing = Math.max(198, 248 - tier * 5);
+  const motionChance = Math.min(0.92, 0.56 + tier * 0.065);
+  const motionSpeedMult = 1 + tier * 0.1;
+  const hazardEveryN = level >= 4 ? 2 : level >= 2 ? 3 : 4;
+  const hazardSpeedMult = 1 + tier * 0.09;
+  const hazardAmplitudeScale = 1 + tier * 0.06;
+  const title = LEVEL_TITLES[Math.min(level - 1, LEVEL_TITLES.length - 1)];
+
+  return {
+    level,
+    title,
+    speedMultiplier,
+    effectiveSpeed,
+    effectiveGap,
+    effectiveSpacing,
+    motionChance,
+    motionSpeedMult,
+    hazardEveryN,
+    hazardSpeedMult,
+    hazardAmplitudeScale,
+  };
+}
+
