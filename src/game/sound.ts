@@ -1,3 +1,5 @@
+import { midiToFreq, type SongNote } from './playlist';
+
 class ArcadeAudio {
   private ctx: AudioContext | null = null;
   private muted: boolean = false;
@@ -26,8 +28,106 @@ class ArcadeAudio {
     return this.ctx;
   }
 
-  // Normal: Comedic rubbery "boing-squawk" bird warble
-  // God Mode: Heroic heavy-metal / superhero sonic whoosh + chest-flex brass punch
+  // Musical Flap: plays the current song's melody note cleanly with quirky wingbeat snap (or heroic power-chord in God Mode)
+  public playMusicalFlap(note: SongNote, godMode = false): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const freq = midiToFreq(note.midi);
+    const dur = note.durationSec;
+
+    if (godMode) {
+      // Heroic octave + brassy fifth power chord tuned to the song's note
+      const lead = ctx.createOscillator();
+      const fifth = ctx.createOscillator();
+      const sub = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+
+      lead.type = 'sawtooth';
+      lead.frequency.setValueAtTime(freq, now);
+
+      fifth.type = 'triangle';
+      fifth.frequency.setValueAtTime(freq * 1.498, now); // Power fifth
+
+      sub.type = 'triangle';
+      sub.frequency.setValueAtTime(freq * 0.5, now); // Octave bass punch
+
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(Math.min(4800, freq * 5.2), now);
+      filter.frequency.exponentialRampToValueAtTime(Math.max(480, freq * 1.6), now + dur);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.15, now + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.06);
+
+      lead.connect(filter);
+      fifth.connect(filter);
+      sub.connect(gain);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+
+      lead.start(now);
+      fifth.start(now);
+      sub.start(now);
+      lead.stop(now + dur + 0.07);
+      fifth.stop(now + dur + 0.07);
+      sub.stop(now + dur + 0.07);
+      return;
+    }
+
+    // Playful haunted marimba / harpsichord-bell note + crisp feathery wing transient
+    const body = ctx.createOscillator();
+    const overtone = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+
+    body.type = 'triangle';
+    body.frequency.setValueAtTime(freq * 0.97, now);
+    body.frequency.exponentialRampToValueAtTime(freq, now + 0.018);
+
+    overtone.type = 'sine';
+    overtone.frequency.setValueAtTime(freq * 2, now);
+
+    const overGain = ctx.createGain();
+    overGain.gain.setValueAtTime(0.065, now);
+    overGain.gain.exponentialRampToValueAtTime(0.001, now + dur * 0.72);
+
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(Math.min(4200, freq * 4.5), now);
+    filter.frequency.exponentialRampToValueAtTime(Math.max(520, freq * 1.8), now + dur);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.17, now + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    body.connect(filter);
+    filter.connect(gain);
+    overtone.connect(overGain);
+    overGain.connect(ctx.destination);
+    gain.connect(ctx.destination);
+
+    // Subtle soft wing-flap chirp underneath
+    const chirp = ctx.createOscillator();
+    const chirpGain = ctx.createGain();
+    chirp.type = 'sine';
+    chirp.frequency.setValueAtTime(160, now);
+    chirp.frequency.exponentialRampToValueAtTime(320, now + 0.04);
+    chirpGain.gain.setValueAtTime(0.04, now);
+    chirpGain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+    chirp.connect(chirpGain);
+    chirpGain.connect(ctx.destination);
+
+    body.start(now);
+    overtone.start(now);
+    chirp.start(now);
+    body.stop(now + dur + 0.015);
+    overtone.stop(now + dur + 0.015);
+    chirp.stop(now + 0.05);
+  }
+
+  // Fallback non-playlist flap sound (kept for preview/compatibility)
   public playFlap(godMode = false): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -37,7 +137,6 @@ class ArcadeAudio {
     const jitter = 0.94 + this.flapParity * 0.06;
 
     if (godMode) {
-      // Heroic sub-bass cape whoosh + beefy brass power fifth
       const sub = ctx.createOscillator();
       const brass = ctx.createOscillator();
       const filter = ctx.createBiquadFilter();
@@ -72,7 +171,6 @@ class ArcadeAudio {
       return;
     }
 
-    // Funny springy "bwok-boing!" raven flap
     const boing = ctx.createOscillator();
     const squawk = ctx.createOscillator();
     const squawkFilter = ctx.createBiquadFilter();
@@ -127,18 +225,18 @@ class ArcadeAudio {
       osc2.type = 'sine';
       osc1.frequency.setValueAtTime(659.25, now); // E5
       osc2.frequency.setValueAtTime(987.77, now + 0.045); // B5 heroic chime
-      gain.gain.setValueAtTime(0.15, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+      gain.gain.setValueAtTime(0.095, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
     } else {
-      // Slightly wobbly spooky-silly ghost bell
+      // Soft spooky-silly ghost bell chime underneath the flap melody
       osc1.type = 'sine';
       osc2.type = 'triangle';
       osc1.frequency.setValueAtTime(587.33, now);
       osc1.frequency.linearRampToValueAtTime(605, now + 0.12);
       osc2.frequency.setValueAtTime(698.46, now + 0.045);
       osc2.frequency.linearRampToValueAtTime(740, now + 0.22);
-      gain.gain.setValueAtTime(0.14, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+      gain.gain.setValueAtTime(0.085, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
     }
 
     osc1.connect(gain);

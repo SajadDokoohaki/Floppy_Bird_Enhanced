@@ -1,6 +1,7 @@
 import Matter from 'matter-js';
 import {
   getLevelDifficulty,
+  isGodModeActiveForScore,
   type ObstacleMotion,
   type ObstacleShatterEvent,
   type ObstacleStyle,
@@ -13,7 +14,6 @@ export const PIPE_WIDTH = 64;
 export const GROUND_HEIGHT = 84;
 export const PIPE_SPAWN_SPACING = 248;
 export const PIPE_LOOKAHEAD_MIN_X = 1900;
-export const WRAITH_RADIUS = 15;
 
 const PILLAR_OVERSHOOT = 160;
 
@@ -41,18 +41,6 @@ export interface PipeObstacle {
   bobSpeed: number;
 }
 
-export interface RoamingHazard {
-  id: number;
-  body: Matter.Body;
-  baseY: number;
-  prevX: number;
-  prevY: number;
-  amplitude: number;
-  speed: number;
-  phase: number;
-  kind: 'wraith' | 'bat';
-}
-
 export interface PhysicsWorldCallbacks {
   onScore: () => void;
   onCrash: (hitGround: boolean) => void;
@@ -69,14 +57,12 @@ export class FloppyPhysicsWorld {
   public ground: Matter.Body;
   public ceiling: Matter.Body;
   public pipes: PipeObstacle[] = [];
-  public hazards: RoamingHazard[] = [];
 
   public width: number;
   public height: number;
   public config: PhysicsConfig;
 
   private nextPipeId = 1;
-  private nextHazardId = 1;
   private isCrashed = false;
   public hasHitGround = false;
   public isIdle = true;
@@ -142,7 +128,16 @@ export class FloppyPhysicsWorld {
   }
 
   private getBirdStartY(): number {
-    return (this.height - GROUND_HEIGHT) * 0.44;
+    return (this.height - GROUND_HEIGHT) * 0.35;
+  }
+
+  private applyScoreStep(): void {
+    this.score += 1;
+    const shouldGod = isGodModeActiveForScore(this.score);
+    if (shouldGod !== this.godMode) {
+      this.syncGodModeState(shouldGod, !shouldGod);
+    }
+    this.callbacks.onScore();
   }
 
   private attachCollisionHandlers(): void {
@@ -157,8 +152,7 @@ export class FloppyPhysicsWorld {
           const obstacle = this.pipes.find((p) => p.scoreSensor.id === otherBody.id);
           if (obstacle && !obstacle.scored && !this.isCrashed) {
             obstacle.scored = true;
-            this.score += 1;
-            this.callbacks.onScore();
+            this.applyScoreStep();
           }
           continue;
         }
@@ -212,23 +206,6 @@ export class FloppyPhysicsWorld {
           }
           continue;
         }
-
-        if (otherBody.label === 'hazard') {
-          if (this.godMode && !this.isCrashed) {
-            this.smashHazardByBodyId(otherBody.id);
-            continue;
-          }
-          if (this.graceRemainingMs > 0) {
-            continue;
-          }
-
-          if (!this.isCrashed) {
-            this.isCrashed = true;
-            Matter.Body.setVelocity(this.bird, { x: -2.2, y: -4.4 });
-            Matter.Body.setAngularVelocity(this.bird, 0.36);
-            this.callbacks.onCrash(false);
-          }
-        }
       }
     });
   }
@@ -266,27 +243,11 @@ export class FloppyPhysicsWorld {
 
     if (!obstacle.scored) {
       obstacle.scored = true;
-      this.score += 1;
-      this.callbacks.onScore();
+      this.applyScoreStep();
     }
   }
 
-  private smashHazardByBodyId(bodyId: number): void {
-    const idx = this.hazards.findIndex((h) => h.body.id === bodyId);
-    if (idx === -1) return;
-    const [removed] = this.hazards.splice(idx, 1);
-    Matter.World.remove(this.engine.world, removed.body);
-    this.callbacks.onObstacleShatter?.({
-      kind: 'hazard',
-      x: removed.body.position.x,
-      y: removed.body.position.y,
-      hazardKind: removed.kind,
-    });
-    this.score += 1;
-    this.callbacks.onScore();
-  }
-
-  public setGodMode(enabled: boolean, grantGrace = false): void {
+  private syncGodModeState(enabled: boolean, grantGrace = false): void {
     this.godMode = enabled;
     if (!enabled && grantGrace) {
       this.graceRemainingMs = 650;
@@ -297,9 +258,6 @@ export class FloppyPhysicsWorld {
     for (const obs of this.pipes) {
       obs.topPipe.isSensor = sensorMode || obs.topBroken;
       obs.bottomPipe.isSensor = sensorMode || obs.bottomBroken;
-    }
-    for (const h of this.hazards) {
-      h.body.isSensor = sensorMode;
     }
   }
 
@@ -344,10 +302,10 @@ export class FloppyPhysicsWorld {
     this.isCrashed = false;
     this.hasHitGround = false;
     this.score = 0;
+    this.godMode = false;
     this.graceRemainingMs = 0;
     this.simTimeMs = 0;
     this.nextPipeId = 1;
-    this.nextHazardId = 1;
 
     const bx = this.getBirdStartX();
     const by = this.getBirdStartY();
@@ -371,6 +329,7 @@ export class FloppyPhysicsWorld {
     this.isCrashed = false;
     this.hasHitGround = false;
     this.score = 0;
+    this.godMode = false;
     this.graceRemainingMs = 0;
     this.simTimeMs = 0;
     this.idleTimeMs = 0;
@@ -393,11 +352,6 @@ export class FloppyPhysicsWorld {
       obs.prevX = obs.topPipe.position.x;
       obs.prevTopLipY = obs.gapCenterY - obs.gapHeight * 0.5;
       obs.prevBottomLipY = obs.gapCenterY + obs.gapHeight * 0.5;
-    }
-
-    for (const h of this.hazards) {
-      h.prevX = h.body.position.x;
-      h.prevY = h.body.position.y;
     }
   }
 
@@ -435,9 +389,6 @@ export class FloppyPhysicsWorld {
           obs.topPipe.isSensor = obs.topBroken;
           obs.bottomPipe.isSensor = obs.bottomBroken;
         }
-        for (const h of this.hazards) {
-          h.body.isSensor = false;
-        }
       }
     }
 
@@ -448,7 +399,7 @@ export class FloppyPhysicsWorld {
       for (const obstacle of this.pipes) {
         const nextX = obstacle.topPipe.position.x + dx;
 
-        // Apply moving gate physics if enabled
+        // Apply moving bar physics if enabled
         let targetCenterY = obstacle.baseGapCenterY;
         let targetGap = obstacle.baseGapHeight;
 
@@ -463,9 +414,9 @@ export class FloppyPhysicsWorld {
           }
         }
 
-        // Clamp gap center safely inside playable bounds
-        const minC = 58 + targetGap / 2;
-        const maxC = Math.max(minC + 10, playableHeight - 58 - targetGap / 2);
+        // Clamp gap center safely inside elevated playable bounds
+        const minC = 52 + targetGap / 2;
+        const maxC = Math.max(minC + 16, playableHeight * 0.68 - targetGap * 0.32);
         targetCenterY = Math.max(minC, Math.min(maxC, targetCenterY));
 
         obstacle.gapCenterY = targetCenterY;
@@ -488,14 +439,6 @@ export class FloppyPhysicsWorld {
         });
       }
 
-      // Move and bob roaming phantom hazards
-      for (const hazard of this.hazards) {
-        const nextX = hazard.body.position.x + dx * 1.08;
-        const nextY =
-          hazard.baseY + Math.sin(tSec * hazard.speed + hazard.phase) * hazard.amplitude;
-        Matter.Body.setPosition(hazard.body, { x: nextX, y: nextY });
-      }
-
       // Remove off-screen pipes
       while (this.pipes.length > 0 && this.pipes[0].topPipe.position.x < -PIPE_WIDTH) {
         const removed = this.pipes.shift()!;
@@ -504,12 +447,6 @@ export class FloppyPhysicsWorld {
           removed.bottomPipe,
           removed.scoreSensor,
         ]);
-      }
-
-      // Remove off-screen roaming hazards
-      while (this.hazards.length > 0 && this.hazards[0].body.position.x < -50) {
-        const removed = this.hazards.shift()!;
-        Matter.World.remove(this.engine.world, removed.body);
       }
 
       // Keep a full horizon of upcoming obstacles queued ahead for panoramic & 1st-person visibility
@@ -558,16 +495,6 @@ export class FloppyPhysicsWorld {
           }
         }
 
-        for (let i = this.hazards.length - 1; i >= 0; i--) {
-          const h = this.hazards[i];
-          const dx = h.body.position.x - bx;
-          const dy = h.body.position.y - by;
-          const reach = SUPER_BIRD_SMASH_RADIUS + WRAITH_RADIUS;
-          if (dx * dx + dy * dy <= reach * reach) {
-            this.smashHazardByBodyId(h.body.id);
-          }
-        }
-
         const groundFloor = this.height - GROUND_HEIGHT - SUPER_BIRD_SMASH_RADIUS;
         if (by >= groundFloor && this.bird.velocity.y > 0) {
           Matter.Body.setPosition(this.bird, { x: targetX, y: groundFloor });
@@ -587,10 +514,16 @@ export class FloppyPhysicsWorld {
     const playableHeight = this.height - GROUND_HEIGHT;
     const diff = getLevelDifficulty(this.score, this.config);
     const gap = Math.max(96, Math.min(diff.effectiveGap, playableHeight * 0.45));
-    const minMargin = 72;
+    // Elevate gate centers noticeably higher above the ground for musical flight headroom
+    const minMargin = 52;
     const minCenter = minMargin + gap / 2;
-    const maxCenter = Math.max(minCenter + 20, playableHeight - minMargin - gap / 2);
-    const baseGapCenterY = minCenter + Math.random() * (maxCenter - minCenter);
+    const maxCenter = Math.max(minCenter + 24, playableHeight * 0.68 - gap * 0.32);
+    const prevCenter = this.pipes[this.pipes.length - 1]?.baseGapCenterY ?? playableHeight * 0.36;
+    const rawTarget = minCenter + Math.random() * (maxCenter - minCenter);
+    const baseGapCenterY = Math.max(
+      minCenter,
+      Math.min(maxCenter, prevCenter + Math.max(-145, Math.min(145, rawTarget - prevCenter))),
+    );
 
     const pipeNumber = this.nextPipeId++;
     const style = OBSTACLE_STYLES[(pipeNumber - 1) % OBSTACLE_STYLES.length];
@@ -676,29 +609,6 @@ export class FloppyPhysicsWorld {
       bobAmplitude: (28 + Math.random() * 20) * Math.min(1.45, 1 + (diff.level - 1) * 0.07),
       bobSpeed: (1.65 + Math.random() * 0.85) * diff.motionSpeedMult,
     });
-
-    // Spawn roaming spectral bats/wraiths more frequently on higher levels
-    if (this.config.movingObstacles && pipeNumber >= 2 && pipeNumber % diff.hazardEveryN === 0) {
-      const hazardX = spawnX + diff.effectiveSpacing * 0.5;
-      const midY = playableHeight * (0.3 + Math.random() * 0.4);
-      const hazardBody = Matter.Bodies.circle(hazardX, midY, WRAITH_RADIUS, {
-        label: 'hazard',
-        isStatic: true,
-        isSensor: sensorActive,
-      });
-      Matter.World.add(this.engine.world, hazardBody);
-      this.hazards.push({
-        id: this.nextHazardId++,
-        body: hazardBody,
-        baseY: midY,
-        prevX: hazardX,
-        prevY: midY,
-        amplitude: Math.min(64, playableHeight * 0.14 * diff.hazardAmplitudeScale),
-        speed: (2.2 + Math.random() * 0.9) * diff.hazardSpeedMult,
-        phase: Math.random() * Math.PI * 2,
-        kind: pipeNumber % 2 === 0 ? 'wraith' : 'bat',
-      });
-    }
   }
 
   private clearObstacles(): void {
@@ -710,11 +620,6 @@ export class FloppyPhysicsWorld {
       ]);
     }
     this.pipes = [];
-
-    for (const hazard of this.hazards) {
-      Matter.World.remove(this.engine.world, hazard.body);
-    }
-    this.hazards = [];
   }
 
   public destroy(): void {

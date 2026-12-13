@@ -32,11 +32,6 @@ export interface PillarPairRig {
   runeMeshes: THREE.Mesh[];
 }
 
-export interface HazardRig {
-  root: THREE.Group;
-  updateAnimation: (elapsedSec: number, phase: number) => void;
-}
-
 function createWingFeatherShape(length: number, chord: number): THREE.ExtrudeGeometry {
   const shape = new THREE.Shape();
   shape.moveTo(0, 0);
@@ -649,97 +644,6 @@ export function createPillarPairRig(
     topAnchor,
     bottomAnchor,
     runeMeshes,
-  };
-}
-
-export function createHazardRig(
-  mats: HorrorMaterialLibrary,
-  kind: 'wraith' | 'bat',
-): HazardRig {
-  const root = new THREE.Group();
-
-  if (kind === 'wraith') {
-    const coreGeo = new THREE.SphereGeometry(0.36, 14, 12);
-    const core = new THREE.Mesh(coreGeo, mats.wraithShroud);
-    core.castShadow = true;
-    root.add(core);
-
-    const shroudGeo = new THREE.ConeGeometry(0.42, 0.95, 10);
-    shroudGeo.rotateZ(Math.PI / 2);
-    const shroud = new THREE.Mesh(shroudGeo, mats.wraithShroud);
-    shroud.position.set(0.38, 0, 0);
-    root.add(shroud);
-
-    const ringGeo = new THREE.TorusGeometry(0.52, 0.045, 8, 18);
-    const ring1 = new THREE.Mesh(ringGeo, mats.runeCrimson);
-    const ring2 = new THREE.Mesh(ringGeo, mats.runeCrimson);
-    ring2.rotation.y = Math.PI / 2;
-    root.add(ring1, ring2);
-
-    const eyeGeo = new THREE.SphereGeometry(0.075, 8, 8);
-    for (const zSide of [-0.14, 0.14]) {
-      const eye = new THREE.Mesh(eyeGeo, mats.ravenEye);
-      eye.position.set(-0.28, 0.06, zSide);
-      root.add(eye);
-    }
-
-    return {
-      root,
-      updateAnimation: (elapsedSec, phase) => {
-        ring1.rotation.x = elapsedSec * 2.4 + phase;
-        ring1.rotation.y = elapsedSec * 1.6;
-        ring2.rotation.z = -elapsedSec * 2.1 + phase;
-        shroud.rotation.z = Math.sin(elapsedSec * 6 + phase) * 0.12;
-      },
-    };
-  }
-
-  // Articulated 3D Demon Bat
-  const bodyGeo = new THREE.SphereGeometry(0.26, 12, 10);
-  bodyGeo.scale(1.1, 0.9, 0.9);
-  const body = new THREE.Mesh(bodyGeo, mats.ravenBody);
-  body.castShadow = true;
-  root.add(body);
-
-  const earGeo = new THREE.ConeGeometry(0.08, 0.24, 5);
-  for (const side of [-1, 1]) {
-    const ear = new THREE.Mesh(earGeo, mats.ravenBody);
-    ear.position.set(-0.08, 0.24, side * 0.14);
-    ear.rotation.x = side * 0.25;
-    root.add(ear);
-  }
-
-  const eyeGeo = new THREE.SphereGeometry(0.055, 8, 8);
-  for (const side of [-1, 1]) {
-    const eye = new THREE.Mesh(eyeGeo, mats.ravenEye);
-    eye.position.set(-0.2, 0.05, side * 0.11);
-    root.add(eye);
-  }
-
-  const batWingGeo = createWingFeatherShape(0.66, 0.44);
-  const leftWing = new THREE.Group();
-  leftWing.position.set(0, 0.06, -0.18);
-  const lwMesh = new THREE.Mesh(batWingGeo, mats.batWing);
-  lwMesh.rotation.y = Math.PI / 2;
-  lwMesh.scale.z = -1;
-  leftWing.add(lwMesh);
-
-  const rightWing = new THREE.Group();
-  rightWing.position.set(0, 0.06, 0.18);
-  const rwMesh = new THREE.Mesh(batWingGeo, mats.batWing);
-  rwMesh.rotation.y = -Math.PI / 2;
-  rightWing.add(rwMesh);
-
-  root.add(leftWing, rightWing);
-
-  return {
-    root,
-    updateAnimation: (elapsedSec, phase) => {
-      const flap = Math.sin(elapsedSec * 14 + phase) * 0.72;
-      rightWing.rotation.x = -flap;
-      leftWing.rotation.x = flap;
-      root.rotation.z = Math.cos(elapsedSec * 4 + phase) * 0.14;
-    },
   };
 }
 

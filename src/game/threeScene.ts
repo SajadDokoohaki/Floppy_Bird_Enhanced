@@ -6,7 +6,6 @@ import {
   FloppyPhysicsWorld,
   GROUND_HEIGHT,
   PIPE_WIDTH,
-  WRAITH_RADIUS,
 } from './physicsWorld';
 import {
   createBubblingCauldronGroup,
@@ -14,7 +13,6 @@ import {
   createCryptMausoleumGroup,
   createHauntedManorGroup,
   createHauntedWindmillGroup,
-  createHazardRig,
   createPillarPairRig,
   createRavenRig,
   createScarecrowGroup,
@@ -22,7 +20,6 @@ import {
   type BirdCrashMode,
   type CauldronRig,
   type HauntedManorRig,
-  type HazardRig,
   type PillarPairRig,
   type RavenRig,
   type ScarecrowRig,
@@ -179,7 +176,6 @@ export class FloppyThreeScene {
 
   private raven: RavenRig;
   private pillarRigs = new Map<number, PillarPairRig>();
-  private hazardRigs = new Map<number, HazardRig>();
 
   // Built Gothic Structures (Mausoleums, Haunted Manors, Windmills, Cauldrons, Scarecrows, Gate Arches)
   private mausoleums: Array<{ root: THREE.Group; baseX: number; baseZ: number; rightSide: boolean }> = [];
@@ -271,7 +267,6 @@ export class FloppyThreeScene {
   private camBlend = 0; // 0 = third-person panoramic, 1 = first-person
   private fpRoll = 0;
   private activePipeIds = new Set<number>();
-  private activeHazardIds = new Set<number>();
 
   private tombstoneSeeds: Array<{ x: number; z: number; scale: number; rotY: number }> = [];
   private crossSeeds: Array<{ x: number; z: number; scale: number; rotY: number }> = [];
@@ -976,21 +971,16 @@ export class FloppyThreeScene {
     px: number,
     py: number,
     style?: ObstacleStyle,
-    hazardKind?: 'wraith' | 'bat',
   ): void {
     const wx = (px - this.lastBirdAnchorPx) * WORLD_SCALE;
     const wy = Math.max(0.5, (this.lastGroundTopY - py) * WORLD_SCALE);
 
     const palette =
-      hazardKind === 'wraith'
-        ? [0xef4444, 0x991b1b, 0x27272a, 0xfbbf24]
-        : hazardKind === 'bat'
-          ? [0x27272a, 0xef4444, 0x3f3f46, 0xfbbf24]
-          : style === 'bone_totem'
-            ? [0xe6decb, 0xa89b84, 0xdc2626, 0xfbbf24]
-            : style === 'thorn_monolith'
-              ? [0x262d28, 0x10b981, 0x181c19, 0xfbbf24]
-              : [0x3b404d, 0x525866, 0xcbd5e1, 0xfbbf24];
+      style === 'bone_totem'
+        ? [0xe6decb, 0xa89b84, 0xdc2626, 0xfbbf24]
+        : style === 'thorn_monolith'
+          ? [0x262d28, 0x10b981, 0x181c19, 0xfbbf24]
+          : [0x3b404d, 0x525866, 0xcbd5e1, 0xfbbf24];
 
     let spawned = 0;
     for (let i = 0; i < this.debrisPool.length && spawned < 14; i++) {
@@ -1042,7 +1032,7 @@ export class FloppyThreeScene {
     const elapsedSec = state.elapsedMs * 0.001;
 
     if (!this.hasInitCam) {
-      this.smoothCamY = playableWorldH * 0.48 + (birdWY - playableWorldH * 0.48) * 0.14;
+      this.smoothCamY = playableWorldH * 0.54 + (birdWY - playableWorldH * 0.54) * 0.2;
       this.smoothFpY = birdWY;
       this.hasInitCam = true;
     }
@@ -1451,7 +1441,7 @@ export class FloppyThreeScene {
     // 3. Sync 3D Horror Pillar Rigs with Matter.js Obstacles (sub-frame interpolated)
     this.activePipeIds.clear();
     const pillarWidthW = PIPE_WIDTH * WORLD_SCALE;
-    const pillarHeightW = playableWorldH + 5;
+    const pillarHeightW = playableWorldH + 8;
 
     for (const obs of world.pipes) {
       this.activePipeIds.add(obs.id);
@@ -1493,30 +1483,6 @@ export class FloppyThreeScene {
         this.scene.remove(rig.root);
         disposeObject3D(rig.root);
         this.pillarRigs.delete(id);
-      }
-    }
-
-    // 4. Sync 3D Roaming Hazards (Wraiths & Bats, sub-frame interpolated)
-    this.activeHazardIds.clear();
-    for (const h of world.hazards) {
-      this.activeHazardIds.add(h.id);
-      let rig = this.hazardRigs.get(h.id);
-      if (!rig) {
-        rig = createHazardRig(this.mats, h.kind);
-        this.scene.add(rig.root);
-        this.hazardRigs.set(h.id, rig);
-      }
-      const hx = THREE.MathUtils.lerp(h.prevX, h.body.position.x, alpha);
-      const hy = THREE.MathUtils.lerp(h.prevY, h.body.position.y, alpha);
-      rig.root.position.set(toWorldX(hx), toWorldY(hy), 0);
-      rig.updateAnimation(elapsedSec, h.phase);
-    }
-
-    for (const [id, rig] of this.hazardRigs.entries()) {
-      if (!this.activeHazardIds.has(id)) {
-        this.scene.remove(rig.root);
-        disposeObject3D(rig.root);
-        this.hazardRigs.delete(id);
       }
     }
 
@@ -1607,7 +1573,7 @@ export class FloppyThreeScene {
     const desiredBirdRight = -0.46 * birdDepth * Math.tan(fovRad3P) * aspect;
     const camX3P = birdWX - (camZ3P * sinY + desiredBirdRight) / cosY;
 
-    const targetCamY3P = playableWorldH * 0.48 + (birdWY - playableWorldH * 0.48) * 0.14;
+    const targetCamY3P = playableWorldH * 0.54 + (birdWY - playableWorldH * 0.54) * 0.2;
     this.smoothCamY = THREE.MathUtils.damp(this.smoothCamY, targetCamY3P, 6, state.dtSec);
 
     const shakeX = state.shakeOffset.x * WORLD_SCALE * 1.4;
@@ -1622,7 +1588,7 @@ export class FloppyThreeScene {
     const lookDist3P = 28;
     _look3P.set(
       camX3P + sinY * lookDist3P,
-      playableWorldH * 0.46 + this.smoothCamPitch * 5.5,
+      playableWorldH * 0.51 + this.smoothCamPitch * 5.5,
       camZ3P - cosY * lookDist3P,
     );
 
@@ -1736,14 +1702,6 @@ export class FloppyThreeScene {
       sMesh.scale.set(sW, sH, 1.2);
       this.debugGroup.add(sMesh);
     }
-
-    // Hazards
-    for (const h of world.hazards) {
-      const m = new THREE.Mesh(this.debugSphereGeo, this.debugMatDanger);
-      m.position.set(toWorldX(h.body.position.x), toWorldY(h.body.position.y), 0);
-      m.scale.setScalar(WRAITH_RADIUS * WORLD_SCALE);
-      this.debugGroup.add(m);
-    }
   }
 
   public dispose(): void {
@@ -1757,11 +1715,6 @@ export class FloppyThreeScene {
       disposeObject3D(rig.root);
     }
     this.pillarRigs.clear();
-
-    for (const rig of this.hazardRigs.values()) {
-      disposeObject3D(rig.root);
-    }
-    this.hazardRigs.clear();
 
     disposeObject3D(this.scene);
     this.debugBoxGeo.dispose();

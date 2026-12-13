@@ -11,11 +11,10 @@ export type ObstacleStyle = 'iron_gate' | 'bone_totem' | 'thorn_monolith';
 export type ObstacleMotion = 'static' | 'vertical_bob' | 'jaw_clamp';
 
 export interface ObstacleShatterEvent {
-  kind: 'top_pillar' | 'bottom_pillar' | 'hazard';
+  kind: 'top_pillar' | 'bottom_pillar';
   x: number;
   y: number;
   style?: ObstacleStyle;
-  hazardKind?: 'wraith' | 'bat';
 }
 
 export interface PhysicsConfig {
@@ -23,7 +22,7 @@ export interface PhysicsConfig {
   flapImpulse: number;     // Upward velocity set on tap (4.5 - 10.0)
   pipeSpeed: number;       // Horizontal px per 60fps tick (1.8 - 5.0)
   pipeGap: number;         // Vertical gap between top and bottom pillars (112 - 190)
-  movingObstacles: boolean; // Enable oscillating gates, jaw clamps, and roaming wraiths
+  movingObstacles: boolean; // Enable oscillating gates and jaw clamps
 }
 
 export interface PhysicsPreset {
@@ -37,12 +36,12 @@ export const PHYSICS_PRESETS: PhysicsPreset[] = [
   {
     id: 'classic',
     label: 'Haunted',
-    description: 'Balanced dread with moving crypt gates and brisk wingbeats.',
+    description: 'Balanced dread with moving crypt bars and rhythmic wingbeats.',
     config: {
-      gravity: 1.05,
-      flapImpulse: 7.4,
-      pipeSpeed: 2.9,
-      pipeGap: 148,
+      gravity: 0.94,
+      flapImpulse: 6.8,
+      pipeSpeed: 2.85,
+      pipeGap: 152,
       movingObstacles: true,
     },
   },
@@ -111,7 +110,19 @@ export function getMedalForScore(score: number): {
 }
 
 export const GOD_MODE_INTERVAL_STEPS = 10;
-export const GOD_MODE_DURATION_SEC = 15;
+export const GOD_MODE_DURATION_STEPS = 4;
+
+export function isGodModeActiveForScore(score: number): boolean {
+  return (
+    score >= GOD_MODE_INTERVAL_STEPS &&
+    score % GOD_MODE_INTERVAL_STEPS < GOD_MODE_DURATION_STEPS
+  );
+}
+
+export function getGodModeStepsRemaining(score: number): number {
+  if (!isGodModeActiveForScore(score)) return 0;
+  return GOD_MODE_DURATION_STEPS - (score % GOD_MODE_INTERVAL_STEPS);
+}
 
 export interface LevelDifficulty {
   level: number;
@@ -122,9 +133,6 @@ export interface LevelDifficulty {
   effectiveSpacing: number;
   motionChance: number;
   motionSpeedMult: number;
-  hazardEveryN: number;
-  hazardSpeedMult: number;
-  hazardAmplitudeScale: number;
 }
 
 const LEVEL_TITLES = [
@@ -150,9 +158,6 @@ export function getLevelDifficulty(
   const effectiveSpacing = Math.max(198, 248 - tier * 5);
   const motionChance = Math.min(0.92, 0.56 + tier * 0.065);
   const motionSpeedMult = 1 + tier * 0.1;
-  const hazardEveryN = level >= 4 ? 2 : level >= 2 ? 3 : 4;
-  const hazardSpeedMult = 1 + tier * 0.09;
-  const hazardAmplitudeScale = 1 + tier * 0.06;
   const title = LEVEL_TITLES[Math.min(level - 1, LEVEL_TITLES.length - 1)];
 
   return {
@@ -164,9 +169,6 @@ export function getLevelDifficulty(
     effectiveSpacing,
     motionChance,
     motionSpeedMult,
-    hazardEveryN,
-    hazardSpeedMult,
-    hazardAmplitudeScale,
   };
 }
 

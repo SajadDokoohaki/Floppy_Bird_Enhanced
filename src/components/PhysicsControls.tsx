@@ -1,4 +1,6 @@
 import { memo } from 'react';
+import { Music } from 'lucide-react';
+import { SONG_PLAYLIST, type PlaylistSelection } from '../game/playlist';
 import {
   PHYSICS_PRESETS,
   type CameraMode,
@@ -12,13 +14,14 @@ interface PhysicsControlsProps {
   activePreset: PhysicsPresetId;
   theme: SkyTheme;
   cameraMode: CameraMode;
-  godMode: boolean;
+  playlistSelection: PlaylistSelection;
+  currentLevel: number;
   showHitboxes: boolean;
   onSelectPreset: (presetId: Exclude<PhysicsPresetId, 'custom'>) => void;
   onChangeConfig: (next: PhysicsConfig) => void;
   onChangeTheme: (theme: SkyTheme) => void;
   onChangeCameraMode: (mode: CameraMode) => void;
-  onToggleGodMode: () => void;
+  onChangePlaylist: (selection: PlaylistSelection) => void;
   onToggleHitboxes: () => void;
 }
 
@@ -27,15 +30,18 @@ export const PhysicsControls = memo(function PhysicsControls({
   activePreset,
   theme,
   cameraMode,
-  godMode,
+  playlistSelection,
+  currentLevel,
   showHitboxes,
   onSelectPreset,
   onChangeConfig,
   onChangeTheme,
   onChangeCameraMode,
-  onToggleGodMode,
+  onChangePlaylist,
   onToggleHitboxes,
 }: PhysicsControlsProps) {
+  const autoTrackIndex = Math.max(0, currentLevel - 1) % SONG_PLAYLIST.length;
+
   return (
     <div className="space-y-5">
       {/* Physics Presets */}
@@ -67,8 +73,62 @@ export const PhysicsControls = memo(function PhysicsControls({
         </div>
       </div>
 
+      {/* Musical Flap Playlist */}
+      <div className="pt-3 border-t border-zinc-800">
+        <div className="flex items-center justify-between mb-2">
+          <span className="text-xs font-semibold text-zinc-200 tracking-wide inline-flex items-center gap-1.5">
+            <Music className="w-3.5 h-3.5 text-red-400" />
+            <span>Flap Melody Playlist</span>
+          </span>
+          <span className="text-[11px] text-zinc-400">Plays on every flap</span>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => onChangePlaylist('auto')}
+          className={`w-full mb-2 min-h-[38px] px-3 py-1.5 text-xs font-semibold rounded-xl border transition-colors text-left flex items-center justify-between cursor-pointer ${
+            playlistSelection === 'auto'
+              ? 'bg-red-700 text-white border-red-500/70'
+              : 'bg-zinc-950 text-zinc-300 border-zinc-800 hover:text-white'
+          }`}
+        >
+          <span>Auto by Level (Lv {currentLevel})</span>
+          <span className="text-[11px] opacity-85 truncate max-w-[140px]">
+            {SONG_PLAYLIST[autoTrackIndex].title}
+          </span>
+        </button>
+
+        <div className="grid grid-cols-2 gap-1.5">
+          {SONG_PLAYLIST.map((track, idx) => {
+            const isSelected = playlistSelection === track.id;
+            const isAutoPlaying = playlistSelection === 'auto' && idx === autoTrackIndex;
+            return (
+              <button
+                key={track.id}
+                type="button"
+                onClick={() => onChangePlaylist(track.id)}
+                className={`min-h-[44px] px-2.5 py-1.5 rounded-xl border text-left transition-colors cursor-pointer ${
+                  isSelected
+                    ? 'bg-red-700 text-white border-red-500/70'
+                    : isAutoPlaying
+                      ? 'bg-zinc-900 text-zinc-100 border-red-500/50'
+                      : 'bg-zinc-950 text-zinc-400 border-zinc-800 hover:text-zinc-100'
+                }`}
+              >
+                <div className="text-[11px] font-semibold truncate leading-tight">
+                  {track.title}
+                </div>
+                <div className="text-[10px] opacity-75 truncate mt-0.5">
+                  Lv {idx + 1} · {track.composer}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Fine-Tune Sliders */}
-      <div className="space-y-3.5 pt-1">
+      <div className="space-y-3.5 pt-3 border-t border-zinc-800">
         <div>
           <div className="flex items-center justify-between text-xs mb-1.5">
             <label htmlFor="slider-gravity" className="font-medium text-zinc-200">
@@ -230,38 +290,12 @@ export const PhysicsControls = memo(function PhysicsControls({
         </div>
       </div>
 
-      {/* God Mode Toggle */}
+      {/* Moving Bars Toggle */}
       <div className="pt-3 border-t border-zinc-800 flex items-center justify-between gap-3">
         <div>
-          <div className="text-xs font-semibold text-zinc-200">God Mode (G)</div>
+          <div className="text-xs font-semibold text-zinc-200">Moving Bars</div>
           <div className="text-xs text-zinc-400">
-            Auto-activates for 15s every 10 steps, or toggle anytime
-          </div>
-        </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={godMode}
-          onClick={onToggleGodMode}
-          className={`min-h-[44px] min-w-[56px] shrink-0 flex items-center justify-end px-1 rounded-full transition-colors cursor-pointer ${
-            godMode ? 'bg-amber-600' : 'bg-zinc-800'
-          }`}
-          aria-label="Toggle Super-Bird God Mode"
-        >
-          <span
-            className={`w-7 h-7 rounded-full bg-zinc-100 shadow-sm transition-transform ${
-              godMode ? 'translate-x-0' : '-translate-x-4'
-            }`}
-          />
-        </button>
-      </div>
-
-      {/* Moving Hazards Toggle */}
-      <div className="pt-3 border-t border-zinc-800 flex items-center justify-between gap-3">
-        <div>
-          <div className="text-xs font-semibold text-zinc-200">Moving Hazards</div>
-          <div className="text-xs text-zinc-400">
-            Oscillating gates, jaw clamps & wraiths
+            Oscillating and jaw-clamping pillar bars
           </div>
         </div>
         <button
@@ -274,7 +308,7 @@ export const PhysicsControls = memo(function PhysicsControls({
           className={`min-h-[44px] min-w-[56px] shrink-0 flex items-center justify-end px-1 rounded-full transition-colors cursor-pointer ${
             config.movingObstacles ? 'bg-red-700' : 'bg-zinc-800'
           }`}
-          aria-label="Toggle moving obstacles and roaming hazards"
+          aria-label="Toggle moving pillar bars"
         >
           <span
             className={`w-7 h-7 rounded-full bg-zinc-100 shadow-sm transition-transform ${

@@ -14,13 +14,15 @@ import {
 import { PhysicsControls } from './components/PhysicsControls';
 import { ReactNativeDrawer } from './components/ReactNativeDrawer';
 import { FloppyPhysicsWorld } from './game/physicsWorld';
+import { getSongForLevel, type PlaylistSelection } from './game/playlist';
 import { arcadeAudio } from './game/sound';
 import { FloppyThreeScene } from './game/threeScene';
 import {
+  getGodModeStepsRemaining,
   getLevelDifficulty,
   getMedalForScore,
-  GOD_MODE_DURATION_SEC,
-  GOD_MODE_INTERVAL_STEPS,
+  GOD_MODE_DURATION_STEPS,
+  isGodModeActiveForScore,
   PHYSICS_PRESETS,
   type CameraMode,
   type GameState,
@@ -34,6 +36,7 @@ import {
 const BEST_SCORE_STORAGE_KEY = 'floppy_bird_best_score_v1';
 const MUTE_STORAGE_KEY = 'floppy_bird_muted_v1';
 const CAMERA_MODE_STORAGE_KEY = 'floppy_bird_camera_mode_v1';
+const PLAYLIST_STORAGE_KEY = 'floppy_bird_playlist_v1';
 
 export default function App() {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -78,11 +81,21 @@ export default function App() {
       return 'third-person';
     }
   });
-  const [manualGodMode, setManualGodMode] = useState(false);
-  const manualGodModeRef = useRef(false);
-  const [autoGodSeconds, setAutoGodSeconds] = useState(0);
-  const autoGodTimerRef = useRef(0);
-  const lastAutoMilestoneRef = useRef(0);
+  const [playlistSelection, setPlaylistSelection] = useState<PlaylistSelection>(() => {
+    try {
+      return localStorage.getItem(PLAYLIST_STORAGE_KEY) || 'auto';
+    } catch {
+      return 'auto';
+    }
+  });
+  const playlistSelectionRef = useRef<PlaylistSelection>(playlistSelection);
+  const noteIndexRef = useRef(0);
+  const lastSongIdRef = useRef('');
+  const [nowPlayingLabel, setNowPlayingLabel] = useState<string>(() => {
+    const first = getSongForLevel(1, 'auto');
+    return first.title;
+  });
+
   const [levelBanner, setLevelBanner] = useState<{
     level: number;
     title: string;
@@ -90,7 +103,9 @@ export default function App() {
   } | null>(null);
   const levelBannerTimerRef = useRef<number | null>(null);
 
-  const effectiveGodMode = manualGodMode || autoGodSeconds > 0;
+  const godStepsRemaining =
+    gameState === 'PLAYING' ? getGodModeStepsRemaining(score) : 0;
+  const effectiveGodMode = godStepsRemaining > 0;
 
   const [showHitboxes, setShowHitboxes] = useState(false);
 
@@ -141,12 +156,21 @@ export default function App() {
   }, [cameraMode]);
 
   useEffect(() => {
-    manualGodModeRef.current = manualGodMode;
-  }, [manualGodMode]);
+    playlistSelectionRef.current = playlistSelection;
+    noteIndexRef.current = 0;
+    try {
+      localStorage.setItem(PLAYLIST_STORAGE_KEY, playlistSelection);
+    } catch {
+      // Ignore storage errors
+    }
+    const level = getLevelDifficulty(scoreRef.current, physicsConfigRef.current).level;
+    const track = getSongForLevel(level, playlistSelection);
+    lastSongIdRef.current = track.id;
+    setNowPlayingLabel(track.title);
+  }, [playlistSelection]);
 
   useEffect(() => {
     godModeRef.current = effectiveGodMode;
-    worldRef.current?.setGodMode(effectiveGodMode);
   }, [effectiveGodMode]);
 
   useEffect(() => {
@@ -218,29 +242,37 @@ export default function App() {
   }, []);
 
   const handleScoreIncrement = useCallback(() => {
-    const next = scoreRef.current + 1;
+    const prev = scoreRef.current;
+    const next = prev + 1;
     scoreRef.current = next;
     setScore(next);
 
-    const nextMilestone =
-      Math.floor(next / GOD_MODE_INTERVAL_STEPS) * GOD_MODE_INTERVAL_STEPS;
-    if (next >= GOD_MODE_INTERVAL_STEPS && nextMilestone > lastAutoMilestoneRef.current) {
-      lastAutoMilestoneRef.current = nextMilestone;
-      autoGodTimerRef.current = GOD_MODE_DURATION_SEC;
-      setAutoGodSeconds(GOD_MODE_DURATION_SEC);
-      godModeRef.current = true;
-      worldRef.current?.setGodMode(true);
+    const wasGod = isGodModeActiveForScore(prev);
+    const nowGod = isGodModeActiveForScore(next);
+    godModeRef.current = nowGod;
+
+    const diff = getLevelDifficulty(next, physicsConfigRef.current);
+    const track = getSongForLevel(diff.level, playlistSelectionRef.current);
+
+    if (!wasGod && nowGod) {
+      // Entered 4-step Super-Bird God Mode at a 10-step level boundary
+      if (track.id !== lastSongIdRef.current) {
+        noteIndexRef.current = 0;
+        lastSongIdRef.current = track.id;
+      }
+      setNowPlayingLabel(track.title);
       arcadeAudio.playPowerUp();
       flashAlphaRef.current = Math.max(flashAlphaRef.current, 0.42);
       shakeTimerRef.current = Math.max(shakeTimerRef.current, 8);
-      const diff = getLevelDifficulty(next, physicsConfigRef.current);
       showLevelBanner(
         diff.level,
         diff.title,
-        `Super-Bird God Mode · ${GOD_MODE_DURATION_SEC}s`,
+        `Super-Bird · ${GOD_MODE_DURATION_STEPS} Steps · ♪ ${track.title}`,
       );
+    } else if (wasGod && !nowGod) {
+      arcadeAudio.playPowerDown();
     } else {
-      arcadeAudio.playScore(godModeRef.current);
+      arcadeAudio.playScore(nowGod);
     }
 
     if (next > bestScoreRef.current) {
@@ -260,8 +292,7 @@ export default function App() {
       const now = performance.now();
       gameStateRef.current = 'GAME_OVER';
       setGameState('GAME_OVER');
-      autoGodTimerRef.current = 0;
-      setAutoGodSeconds(0);
+      godModeRef.current = false;
       setLevelBanner(null);
       crashTimestampRef.current = now;
       flashAlphaRef.current = 0.7;
@@ -307,7 +338,6 @@ export default function App() {
       event.x,
       event.y,
       event.style,
-      event.hazardKind,
     );
     shakeTimerRef.current = Math.max(shakeTimerRef.current, 10);
     flashAlphaRef.current = Math.max(flashAlphaRef.current, 0.25);
@@ -348,7 +378,6 @@ export default function App() {
       onGodGroundBounce: handleGodGroundBounce,
       onObstacleShatter: handleObstacleShatter,
     });
-    world.setGodMode(godModeRef.current);
     worldRef.current = world;
 
     const threeScene = new FloppyThreeScene(mount);
@@ -435,24 +464,6 @@ export default function App() {
           }
 
           accumulator -= FIXED_STEP;
-        }
-
-        // Countdown automatic 15-second God Mode earned every 10 steps
-        if (currentState === 'PLAYING' && autoGodTimerRef.current > 0) {
-          const prevCeil = Math.ceil(autoGodTimerRef.current);
-          autoGodTimerRef.current = Math.max(0, autoGodTimerRef.current - dtSec);
-          const nextCeil = Math.ceil(autoGodTimerRef.current);
-          if (nextCeil !== prevCeil) {
-            setAutoGodSeconds(nextCeil);
-            if (nextCeil > 0 && nextCeil <= 3 && !manualGodModeRef.current) {
-              arcadeAudio.playGodTick();
-            }
-            if (nextCeil === 0 && !manualGodModeRef.current) {
-              godModeRef.current = false;
-              world.setGodMode(false, true);
-              arcadeAudio.playPowerDown();
-            }
-          }
         }
 
         // Smooth native-rate updates for visual FX, particles, and camera shake
@@ -573,17 +584,26 @@ export default function App() {
     worldRef.current?.updateConfig(physicsConfig);
   }, [physicsConfig]);
 
+  const playFlapSongNote = useCallback((world: FloppyPhysicsWorld) => {
+    const track = getSongForLevel(world.getCurrentLevel(), playlistSelectionRef.current);
+    if (track.id !== lastSongIdRef.current) {
+      noteIndexRef.current = 0;
+      lastSongIdRef.current = track.id;
+    }
+    const note = track.notes[noteIndexRef.current % track.notes.length];
+    noteIndexRef.current = (noteIndexRef.current + 1) % track.notes.length;
+    arcadeAudio.playMusicalFlap(note, godModeRef.current);
+    setNowPlayingLabel(`${track.title} · ${note.label}`);
+  }, []);
+
   const startNewRun = useCallback(() => {
     const world = worldRef.current;
     if (!world) return;
     scoreRef.current = 0;
     setScore(0);
-    lastAutoMilestoneRef.current = 0;
-    autoGodTimerRef.current = 0;
-    setAutoGodSeconds(0);
+    godModeRef.current = false;
+    noteIndexRef.current = 0;
     setLevelBanner(null);
-    godModeRef.current = manualGodModeRef.current;
-    world.setGodMode(manualGodModeRef.current);
     particlesRef.current = [];
     flashAlphaRef.current = 0;
     shakeTimerRef.current = 0;
@@ -592,9 +612,9 @@ export default function App() {
     world.flap();
     gameStateRef.current = 'PLAYING';
     setGameState('PLAYING');
-    arcadeAudio.playFlap(godModeRef.current);
+    playFlapSongNote(world);
     spawnFeatherBurst(world.bird.position.x - 8, world.bird.position.y + 4, 6, false);
-  }, [spawnFeatherBurst]);
+  }, [playFlapSongNote, spawnFeatherBurst]);
 
   const triggerFlapOrStart = useCallback(() => {
     if (mobileSheetOpen) return;
@@ -610,7 +630,7 @@ export default function App() {
       if (!world) return;
       flapIntensityRef.current = 1;
       world.flap();
-      arcadeAudio.playFlap(godModeRef.current);
+      playFlapSongNote(world);
       spawnFeatherBurst(world.bird.position.x - 8, world.bird.position.y + 4, 4, false);
       return;
     }
@@ -627,29 +647,9 @@ export default function App() {
         startNewRun();
       }
     }
-  }, [mobileSheetOpen, spawnFeatherBurst, startNewRun]);
+  }, [mobileSheetOpen, playFlapSongNote, spawnFeatherBurst, startNewRun]);
 
-  const handleToggleGodMode = useCallback(() => {
-    const currentlyActive = manualGodModeRef.current || autoGodTimerRef.current > 0;
-    if (currentlyActive) {
-      manualGodModeRef.current = false;
-      setManualGodMode(false);
-      autoGodTimerRef.current = 0;
-      setAutoGodSeconds(0);
-      godModeRef.current = false;
-      worldRef.current?.setGodMode(false, gameStateRef.current === 'PLAYING');
-      arcadeAudio.playPowerDown();
-    } else {
-      manualGodModeRef.current = true;
-      setManualGodMode(true);
-      godModeRef.current = true;
-      worldRef.current?.setGodMode(true);
-      arcadeAudio.playPowerUp();
-      flashAlphaRef.current = Math.max(flashAlphaRef.current, 0.35);
-    }
-  }, []);
-
-  // Keyboard controls (Space / ArrowUp / W to flap, V for camera, G for God Mode, P / Esc to pause)
+  // Keyboard controls (Space / ArrowUp / W to flap, V for camera, P / Esc to pause)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat) return;
@@ -666,8 +666,6 @@ export default function App() {
       } else if (e.code === 'KeyV') {
         setCameraMode((prev) => (prev === 'first-person' ? 'third-person' : 'first-person'));
         arcadeAudio.playTap();
-      } else if (e.code === 'KeyG') {
-        handleToggleGodMode();
       } else if (e.code === 'KeyP' || e.code === 'Escape') {
         if (gameStateRef.current === 'PLAYING') {
           gameStateRef.current = 'PAUSED';
@@ -683,7 +681,7 @@ export default function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleToggleGodMode, triggerFlapOrStart]);
+  }, [triggerFlapOrStart]);
 
   const handleTogglePause = () => {
     if (gameState === 'PLAYING') {
@@ -701,12 +699,9 @@ export default function App() {
     worldRef.current?.resetToTitle();
     scoreRef.current = 0;
     setScore(0);
-    lastAutoMilestoneRef.current = 0;
-    autoGodTimerRef.current = 0;
-    setAutoGodSeconds(0);
+    godModeRef.current = false;
+    noteIndexRef.current = 0;
     setLevelBanner(null);
-    godModeRef.current = manualGodModeRef.current;
-    worldRef.current?.setGodMode(manualGodModeRef.current);
     particlesRef.current = [];
     gameStateRef.current = 'TITLE_MENU';
     setGameState('TITLE_MENU');
@@ -749,7 +744,7 @@ export default function App() {
             className="absolute top-0 left-0 right-0 z-20 flex items-start justify-between px-4 pt-3 sm:px-6 sm:pt-4 pointer-events-none"
             style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}
           >
-            {/* Left: Quiet Title, Best Score & Current Level */}
+            {/* Left: Quiet Title, Best Score, Level & Musical Track */}
             <div className="flex flex-col pointer-events-auto">
               <span className="font-display text-lg sm:text-xl font-bold tracking-wide text-zinc-100 drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)]">
                 Floppy Bird 3D
@@ -759,7 +754,8 @@ export default function App() {
                 {gameState !== 'TITLE_MENU' && (
                   <>
                     {' '}
-                    · Lv {levelInfo.level} ({levelInfo.speedMultiplier.toFixed(1)}×)
+                    · Lv {levelInfo.level} ({levelInfo.speedMultiplier.toFixed(1)}×) · ♪{' '}
+                    {nowPlayingLabel}
                   </>
                 )}
               </span>
@@ -787,11 +783,27 @@ export default function App() {
               </div>
             )}
 
-            {/* Right: Functional Touch Controls (>= 44x44px) */}
+            {/* Right: Functional Touch Controls (>= 44x44px) + Read-Only God Mode Step Badge */}
             <div
               className="flex items-center gap-1.5 sm:gap-2 pointer-events-auto"
               onPointerDown={(e) => e.stopPropagation()}
             >
+              {effectiveGodMode && (
+                <div
+                  className={`min-h-[44px] px-2.5 sm:px-3 rounded-xl border shadow-sm flex items-center justify-center gap-1.5 text-xs font-bold whitespace-nowrap shrink-0 select-none ${
+                    godStepsRemaining === 1
+                      ? 'bg-red-600 text-white border-amber-300'
+                      : 'bg-amber-500 text-zinc-950 border-amber-300'
+                  }`}
+                  aria-label={`Super-Bird God Mode active for ${godStepsRemaining} more steps`}
+                >
+                  <Zap className="w-4 h-4 shrink-0 fill-current" />
+                  <span className="tabular-nums">
+                    God Mode · {godStepsRemaining} {godStepsRemaining === 1 ? 'step' : 'steps'}
+                  </span>
+                </div>
+              )}
+
               {(gameState === 'PLAYING' || gameState === 'PAUSED') && (
                 <button
                   type="button"
@@ -806,32 +818,6 @@ export default function App() {
                   )}
                 </button>
               )}
-
-              <button
-                type="button"
-                onClick={handleToggleGodMode}
-                className={`min-h-[44px] min-w-[44px] px-2.5 sm:px-3 rounded-xl border shadow-sm flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  effectiveGodMode
-                    ? autoGodSeconds > 0 && autoGodSeconds <= 3 && !manualGodMode
-                      ? 'bg-red-600 hover:bg-red-500 text-white border-amber-300 font-bold'
-                      : 'bg-amber-500 hover:bg-amber-400 text-zinc-950 border-amber-300 font-bold'
-                    : 'bg-zinc-900/90 hover:bg-zinc-800 text-zinc-100 border-zinc-700'
-                }`}
-                aria-label={
-                  effectiveGodMode
-                    ? 'Disable Super-Bird God Mode'
-                    : 'Enable Super-Bird God Mode'
-                }
-                aria-pressed={effectiveGodMode}
-                title="Auto-activates 15s every 10 steps (Press G to toggle)"
-              >
-                <Zap className="w-4 h-4 shrink-0 fill-current" />
-                {autoGodSeconds > 0 && !manualGodMode ? (
-                  <span className="tabular-nums">{autoGodSeconds}s</span>
-                ) : (
-                  <span className="hidden sm:inline">God Mode</span>
-                )}
-              </button>
 
               <button
                 type="button"
@@ -900,14 +886,14 @@ export default function App() {
                   Floppy Bird
                 </h1>
                 <p className="mt-2 text-sm text-zinc-400 leading-relaxed">
-                  Fly through 3D gothic gates, skull totems, and roaming wraiths.
+                  Fly through elevated 3D gothic gates and moving pillars while every flap plays iconic melodies.
                 </p>
 
                 <div className="mt-4 flex items-center justify-center gap-3 text-xs text-zinc-400 tabular-nums">
                   <span>Best {bestScore}</span>
                   <span aria-hidden="true">·</span>
                   <span>
-                    {physicsConfig.movingObstacles ? 'Moving Hazards On' : 'Static Gates'}
+                    {physicsConfig.movingObstacles ? 'Moving Bars On' : 'Static Gates'}
                   </span>
                 </div>
 
@@ -1061,7 +1047,8 @@ export default function App() {
               activePreset={activePreset}
               theme={theme}
               cameraMode={cameraMode}
-              godMode={effectiveGodMode}
+              playlistSelection={playlistSelection}
+              currentLevel={levelInfo.level}
               showHitboxes={showHitboxes}
               onSelectPreset={handleSelectPreset}
               onChangeConfig={handleCustomConfig}
@@ -1070,7 +1057,11 @@ export default function App() {
                 setCameraMode(mode);
                 arcadeAudio.playTap();
               }}
-              onToggleGodMode={handleToggleGodMode}
+              onChangePlaylist={(sel) => {
+                setPlaylistSelection(sel);
+                const track = getSongForLevel(levelInfo.level, sel);
+                arcadeAudio.playMusicalFlap(track.notes[0], false);
+              }}
               onToggleHitboxes={() => setShowHitboxes((prev) => !prev)}
             />
           ) : (
@@ -1140,7 +1131,8 @@ export default function App() {
                   activePreset={activePreset}
                   theme={theme}
                   cameraMode={cameraMode}
-                  godMode={effectiveGodMode}
+                  playlistSelection={playlistSelection}
+                  currentLevel={levelInfo.level}
                   showHitboxes={showHitboxes}
                   onSelectPreset={handleSelectPreset}
                   onChangeConfig={handleCustomConfig}
@@ -1149,7 +1141,11 @@ export default function App() {
                     setCameraMode(mode);
                     arcadeAudio.playTap();
                   }}
-                  onToggleGodMode={handleToggleGodMode}
+                  onChangePlaylist={(sel) => {
+                    setPlaylistSelection(sel);
+                    const track = getSongForLevel(levelInfo.level, sel);
+                    arcadeAudio.playMusicalFlap(track.notes[0], false);
+                  }}
                   onToggleHitboxes={() => setShowHitboxes((prev) => !prev)}
                 />
               ) : (
